@@ -25,6 +25,12 @@ module Flipper
     GATES = GATES_HASH.values.freeze
     private_constant :GATES
 
+    # Internal: The gates every feature uses, so adapters can build gate values
+    # without a feature instance.
+    def self.gates
+      GATES
+    end
+
     # Public: The name of the feature.
     attr_reader :name
 

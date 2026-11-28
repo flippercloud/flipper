@@ -114,7 +114,7 @@ module Flipper
       def get(feature)
         db_gates = @gate_class.where(feature_key: feature.key.to_s).all
 
-        result_for_feature(feature, db_gates)
+        result_for_gates(db_gates, feature.gates)
       end
 
       def get_multi(features)
@@ -122,7 +122,7 @@ module Flipper
         grouped_db_gates = db_gates.group_by(&:feature_key)
         result = {}
         features.each do |feature|
-          result[feature.key] = result_for_feature(feature, grouped_db_gates[feature.key])
+          result[feature.key] = result_for_gates(grouped_db_gates[feature.key], feature.gates)
         end
         result
       end
@@ -139,9 +139,8 @@ module Flipper
         db_gates = @gate_class.fetch(features_sql).to_a
         grouped_db_gates = db_gates.group_by(&:feature_key)
         result = Hash.new { |hash, key| hash[key] = default_config }
-        features = grouped_db_gates.keys.map { |key| Flipper::Feature.new(key, self) }
-        features.each do |feature|
-          result[feature.key] = result_for_feature(feature, grouped_db_gates[feature.key])
+        grouped_db_gates.each do |feature_key, feature_db_gates|
+          result[feature_key.to_s] = result_for_gates(feature_db_gates)
         end
         result.default_proc = nil
         result
@@ -243,9 +242,9 @@ module Flipper
         }
       end
 
-      def result_for_feature(feature, db_gates)
+      def result_for_gates(db_gates, gate_list = Flipper::Feature.gates)
         db_gates ||= []
-        feature.gates.each_with_object({}) do |gate, result|
+        gate_list.each_with_object({}) do |gate, result|
           result[gate.key] =
             case gate.data_type
             when :boolean
