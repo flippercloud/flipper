@@ -407,6 +407,69 @@ RSpec.describe "Flipper::Cloud memory reads" do
       expect(other.enabled?(:analytics)).to be(true)
     end
 
+    # A third-party local adapter that can't store the sync version.
+    let(:versionless_class) do
+      Class.new do
+        include Flipper::Adapter
+
+        def initialize(adapter)
+          @adapter = adapter
+        end
+
+        %i[features get get_multi add remove clear enable disable].each do |name|
+          define_method(name) { |*args| @adapter.public_send(name, *args) }
+        end
+
+        def get_all(**kwargs)
+          @adapter.get_all(**kwargs)
+        end
+
+        def sync_version; end
+
+        def sync_version=(_version); end
+      end
+    end
+
+    # The backstop poll's snapshot is older than a webhook's sync. A thread
+    # that hasn't read since that poll must not sync the snapshot over it.
+    def poll_then_webhook(cloud, poller)
+      scope = cloud.cloud_configuration.send(:http_adapter).instance_variable_get(:@sync_version_scope)
+      cloud_has(1, false)
+      remote.sync_version = Flipper::SyncVersion.new(scope, 1)
+      poller.sync
+      expect(cloud.enabled?(:search)).to be(false)
+
+      stub_cloud(2, true)
+      cloud.sync(cache_bust: true)
+      expect(cloud.enabled?(:search)).to be(true)
+    end
+
+    it "keeps a webhook's flags when another thread reads after an older poll" do
+      local = versionless_class.new(database)
+      cloud, poller, memory = start_process(sync_secret: "secret") { |config| config.adapter { local } }
+      poll_then_webhook(cloud, poller)
+
+      thread, = start_process(sync_secret: "secret", memory: memory, poller: poller) { |config| config.adapter { local } }
+      expect(thread.enabled?(:search)).to be(true)
+      expect(database.get_all["search"][:boolean]).to eq("true")
+    end
+
+    it "keeps a webhook's flags when another instance reads after an older poll without memory reads" do
+      local = versionless_class.new(database)
+      poller = Flipper::Poller.new(remote_adapter: remote, shutdown_automatically: false)
+      allow(poller).to receive(:start)
+      build = lambda do
+        configuration = Flipper::Cloud::Configuration.new(token: "asdf", sync_secret: "secret",
+          telemetry_enabled: false, local_adapter: local)
+        allow(configuration).to receive(:poller).and_return(poller)
+        Flipper::Cloud::DSL.new(configuration)
+      end
+      poll_then_webhook(build.call, poller)
+
+      expect(build.call.enabled?(:search)).to be(true)
+      expect(database.get_all["search"][:boolean]).to eq("true")
+    end
+
     it "keeps flags when reloading from a Memory local adapter" do
       freeze_clock
       cloud, poller = start_process(sync_secret: "secret") do |config|

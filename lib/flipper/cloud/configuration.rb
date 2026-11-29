@@ -131,13 +131,21 @@ module Flipper
       # Public: Force a sync.
       def sync(cache_bust: false)
         remote = http_adapter
-        return synchronize(remote, cache_bust: cache_bust) unless @memory
-
-        # Fetch once for both the local adapter and memory.
+        # Fetch once for the poller, the local adapter and memory.
         snapshot = Flipper::Adapters::Memory.new(remote.get_all(cache_bust: cache_bust))
         snapshot.sync_version = remote.sync_version
-        # Tracked like a poll's sync, so one that fails partway is synced again.
-        @memory.sync(snapshot.sync_version) { sync_memory(snapshot) }
+        # Threads and instances that haven't read since the last poll sync the
+        # poller's flags on their next read. Give it these, so they don't sync
+        # its older ones over this sync, which a local adapter that can't
+        # store a sync version can't refuse.
+        poller.adapter.import(snapshot)
+
+        if @memory
+          # Tracked like a poll's sync, so one that fails partway is synced again.
+          @memory.sync(snapshot.sync_version) { sync_memory(snapshot) }
+        else
+          synchronize(snapshot)
+        end
         nil
       end
 
