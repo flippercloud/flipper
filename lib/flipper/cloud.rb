@@ -48,9 +48,13 @@ module Flipper
     def self.set_default(&options)
       if ENV["FLIPPER_CLOUD_TOKEN"]
         Flipper.configure do |config|
-          memory = Flipper::Cloud::SharedMemory.new if memory_reads?
+          # Built on first use so FLIPPER_CLOUD_MEMORY_READS can be set after
+          # this runs (for example, in a Rails initializer).
+          memory = nil
+          memory_lock = Mutex.new
           config.default do
-            adapter_options = if memory
+            adapter_options = if memory_reads?
+              memory_lock.synchronize { memory ||= Flipper::Cloud::SharedMemory.new }
               { memory: memory, adapter_builder: config }
             else
               { local_adapter: config.adapter }
