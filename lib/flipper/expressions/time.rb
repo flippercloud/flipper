@@ -14,7 +14,7 @@ module Flipper
         when ::Time
           value.getutc
         when ::DateTime
-          value.to_time.utc
+          ::Time.parse(value.iso8601).utc
         when ::Date
           ::Time.utc(value.year, value.month, value.day)
         end
