@@ -3,6 +3,9 @@ require "time"
 module Flipper
   module Expressions
     class Time
+      # DateTime.new(1970, 1, 1).ajd: the Unix epoch as an astronomical Julian day.
+      UNIX_EPOCH_AJD = Rational(4_881_175, 2)
+
       # Returns the value as a UTC time, or nil when it can't be read as one, so
       # a missing or malformed property fails comparisons instead of the check.
       def self.call(value)
@@ -13,11 +16,8 @@ module Flipper
           ::Time.parse(value).utc
         when ::Time
           value.getutc
-        when ::DateTime
-          utc = value.new_offset(0)
-          ::Time.utc(utc.year, utc.month, utc.day, utc.hour, utc.min, utc.sec + utc.sec_fraction)
-        when ::Date
-          ::Time.utc(value.year, value.month, value.day)
+        when ::Date # and DateTime; a plain Date is midnight UTC
+          ::Time.at((value.ajd - UNIX_EPOCH_AJD) * 86_400).utc
         end
       rescue ArgumentError, RangeError
         nil
