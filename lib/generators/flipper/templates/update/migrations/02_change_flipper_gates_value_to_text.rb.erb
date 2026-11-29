@@ -6,10 +6,13 @@ gate_table = gate_table_name
 gate_index = gate_index_name
 %>class <%= migration_class %> < ActiveRecord::Migration<%= migration_version %>
   def up
-    # Ensure this incremental update migration is idempotent
-    return unless connection.column_exists? <%= gate_table.inspect %>, :value, :string
+    # connection calls skip the app's table_name_prefix/suffix; migration methods apply them
+    table_name = proper_table_name(<%= gate_table.inspect %>, table_name_options)
 
-    gate_index = connection.indexes(<%= gate_table.inspect %>).find do |index|
+    # Ensure this incremental update migration is idempotent
+    return unless connection.column_exists? table_name, :value, :string
+
+    gate_index = connection.indexes(table_name).find do |index|
       index.columns == %w[feature_key key value]
     end
     remove_index <%= gate_table.inspect %>, name: gate_index.name if gate_index

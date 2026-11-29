@@ -95,8 +95,7 @@ class UpdateGeneratorTest < Rails::Generators::TestCase
 
     assert_migration "db/migrate/change_cross_product_flipper_gates_value_to_text.rb" do |migration|
       assert_match(/class ChangeCrossProductFlipperGatesValueToText/, migration)
-      assert_match(/column_exists\? :cross_product_flipper_gates/, migration)
-      assert_match(/connection.indexes\(:cross_product_flipper_gates\)/, migration)
+      assert_match(/proper_table_name\(:cross_product_flipper_gates, table_name_options\)/, migration)
       assert_match(/remove_index :cross_product_flipper_gates, name: gate_index.name/, migration)
       assert_match(/change_column :cross_product_flipper_gates/, migration)
       assert_match(/name: :index_cross_product_flipper_gates_on_keys/, migration)
@@ -127,6 +126,30 @@ class UpdateGeneratorTest < Rails::Generators::TestCase
   ensure
     Object.send(:remove_const, :CreateCrossAppflipperTables) if defined?(::CreateCrossAppflipperTables)
     Object.send(:remove_const, :ChangeCrossAppflipperGatesValueToText) if defined?(::ChangeCrossAppflipperGatesValueToText)
+  end
+
+  test "runs migrations with a global table_name_prefix and table_name_suffix" do
+    original_prefix = ActiveRecord::Base.table_name_prefix
+    original_suffix = ActiveRecord::Base.table_name_suffix
+    ActiveRecord::Base.table_name_prefix = "app_"
+    ActiveRecord::Base.table_name_suffix = "_v1"
+
+    run_generator
+    require_migrations
+
+    silence { CreateFlipperTables.migrate(:up) }
+    assert ActiveRecord::Base.connection.column_exists?(:app_flipper_gates_v1, :value, :string)
+
+    silence { ChangeFlipperGatesValueToText.migrate(:up) }
+    assert ActiveRecord::Base.connection.column_exists?(:app_flipper_gates_v1, :value, :text)
+    assert ActiveRecord::Base.connection.index_exists?(:app_flipper_gates_v1, [:feature_key, :key, :value], unique: true)
+
+    assert_nothing_raised do
+      silence { ChangeFlipperGatesValueToText.migrate(:up) }
+    end
+  ensure
+    ActiveRecord::Base.table_name_prefix = original_prefix
+    ActiveRecord::Base.table_name_suffix = original_suffix
   end
 
   test "rejects a table prefix that cannot name a migration" do
