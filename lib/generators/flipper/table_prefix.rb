@@ -11,7 +11,7 @@ module Flipper
                                type: :string,
                                default: '',
                                desc: 'Prefix for the flipper_features and flipper_gates tables, such as cross_app_ (lowercase letters, numbers and underscores). ' \
-                                     "Rails' global table_name_prefix is added on top, so leave this blank to match that and set the adapter's table_prefix: instead"
+                                     "Rails' global table_name_prefix is added on top of this"
       end
 
       private
