@@ -257,13 +257,15 @@ module Flipper
         # Syncs read a snapshot, because a forced sync imports into the
         # poller's adapter while threads sync from it.
         unless @memory
-          return Flipper::Adapters::Poll.new(poller, local_adapter, synchronizer: -> {
-            synchronize(poller.adapter.snapshot)
+          local = local_adapter
+          return Flipper::Adapters::Poll.new(poller, local, synchronizer: -> {
+            Flipper::Adapters::Sync::Synchronizer.new(local, poller.adapter.snapshot,
+              instrumenter: instrumenter).call
           })
         end
 
         Flipper::Adapters::Poll.new(poller, memory_adapter, synchronizer: -> {
-          sync_poll(poller.adapter.snapshot, poller.synced_at)
+          sync_poll(poller.adapter, poller.synced_at)
         })
       end
 
@@ -272,8 +274,8 @@ module Flipper
       # Once the version is synced, one thread per poll checks whether another
       # process stored a different one, so the rest don't query the local
       # adapter. A check that fails gives the poll back to the next thread.
-      def sync_poll(snapshot, polled_at)
-        version = snapshot.sync_version
+      def sync_poll(polled, polled_at)
+        version = polled.sync_version
         claimed = false
         if @memory.synced?(version)
           claimed = @memory.claim_store_check(polled_at)
@@ -281,7 +283,9 @@ module Flipper
           return if @store.sync_version == version
         end
 
-        @memory.sync(version) { sync_memory(snapshot) }
+        # Copied only when syncing, since most reads find the poll synced.
+        snapshot = polled.snapshot
+        @memory.sync(snapshot.sync_version) { sync_memory(snapshot) }
       rescue StandardError
         # Reads keep working from memory if the local adapter is down.
         @memory.release_store_check(polled_at) if claimed
