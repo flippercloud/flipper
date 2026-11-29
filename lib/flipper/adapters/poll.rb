@@ -84,10 +84,10 @@ module Flipper
       private
 
       # The poller imports while threads sync from it, so read its flags and
-      # version together when it can.
+      # version together when it's a Memory adapter, as Flipper::Poller's is.
       def poller_snapshot
         adapter = @poller.adapter
-        adapter.respond_to?(:snapshot) ? adapter.snapshot : adapter
+        adapter.is_a?(Memory) ? adapter.snapshot : adapter
       end
 
       def synced_adapter
