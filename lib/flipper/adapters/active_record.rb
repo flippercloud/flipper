@@ -30,6 +30,9 @@ module Flipper
       # feature_class - The AR class responsible for the features table.
       # gate_class - The AR class responsible for the gates table.
       # table_prefix - The prefix for the default features and gates tables.
+      #                Rails' config.active_record.table_name_prefix is not
+      #                applied to these tables, so use this instead (and pass
+      #                the same prefix to the generators' --table-prefix).
       #
       # Allowing the overriding of name is so you can differentiate multiple
       # instances of this adapter from each other, if, for some reason, that is

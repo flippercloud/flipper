@@ -27,6 +27,19 @@ bin/rails db:migrate
 
 `flipper-active_record` brings in `flipper` and stores your features in your database. `flipper:setup` creates `config/initializers/flipper.rb` and the migration. Prefer Redis, Sequel, or something else? Pick another [adapter](https://flippercloud.io/docs/adapters). Add [`flipper-ui`](https://flippercloud.io/docs/ui) for a web UI.
 
+Flipper's tables ignore Rails' global `config.active_record.table_name_prefix`, so the migration and the adapter would disagree on the table names. To prefix them, pass the prefix to both the generator and the adapter:
+
+```
+bin/rails g flipper:active_record --table-prefix=app_
+```
+
+```ruby
+# config/initializers/flipper.rb
+Flipper.configure do |config|
+  config.adapter { Flipper::Adapters::ActiveRecord.new(table_prefix: "app_") }
+end
+```
+
 To move your features to [Flipper Cloud](#flipper-cloud) later (free plan, no token needed to start):
 
 ```

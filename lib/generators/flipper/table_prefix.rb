@@ -10,7 +10,8 @@ module Flipper
         generator.class_option :table_prefix,
                                type: :string,
                                default: '',
-                               desc: 'Prefix for the flipper_features and flipper_gates tables, such as cross_app_ (lowercase letters, numbers and underscores)'
+                               desc: 'Prefix for the flipper_features and flipper_gates tables, such as cross_app_ (lowercase letters, numbers and underscores). ' \
+                                     "Rails' table_name_prefix is not applied; pass the same prefix to the adapter's table_prefix: option"
       end
 
       private
