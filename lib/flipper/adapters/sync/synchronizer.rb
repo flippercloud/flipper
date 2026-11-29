@@ -21,7 +21,8 @@ module Flipper
         #           :cache_bust - Should cache busting be used for remote get_all (default: false).
         #           :keep_newer - Skip remote flags with an older sync version
         #                         than local's (default: true). Import passes
-        #                         false so restoring older flags still works.
+        #                         false so restoring older flags still works,
+        #                         but local's version still never goes back.
         def initialize(local, remote, options = {})
           @local = local
           @remote = remote
@@ -48,7 +49,8 @@ module Flipper
           # Never replace flags with older ones from a stale remote response.
           remote_version = @remote.sync_version
           local_version = @local.sync_version if remote_version
-          if @keep_newer && remote_version&.older_than?(local_version)
+          older = remote_version&.older_than?(local_version)
+          if older && @keep_newer
             @instrumenter.instrument("synchronizer_stale.flipper", {
               local_version: local_version,
               remote_version: remote_version,
@@ -59,7 +61,7 @@ module Flipper
           # Record before writing flags so a concurrent sync of older flags
           # into a shared adapter sees this version as soon as possible.
           # Flipper::Cloud::SharedMemory#reload copies again for this reason.
-          if remote_version && remote_version != local_version
+          if remote_version && remote_version != local_version && !older
             @local.sync_version = remote_version
           end
 

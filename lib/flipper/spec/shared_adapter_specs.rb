@@ -398,6 +398,6 @@ RSpec.shared_examples 'an adapter that stores its sync version' do
 
     expect(Flipper.new(subject).import(source)).to be(true)
     expect(subject.features).to eq(Set["stats"])
-    expect(subject.sync_version).to eq(older)
+    expect(subject.sync_version).to eq(version)
   end
 end

@@ -42,7 +42,7 @@ RSpec.describe Flipper::Adapters::Memory do
       subject.import(source_with(false, older))
 
       expect(subject.features).to eq(Set.new)
-      expect(subject.sync_version).to eq(older)
+      expect(subject.sync_version).to eq(newer)
     end
 
     it "syncs flags with the same or a newer sync version" do
