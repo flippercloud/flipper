@@ -254,10 +254,16 @@ module Flipper
 
       def poll_adapter
         poller = poller()
-        return Flipper::Adapters::Poll.new(poller, local_adapter) unless @memory
+        # Syncs read a snapshot, because a forced sync imports into the
+        # poller's adapter while threads sync from it.
+        unless @memory
+          return Flipper::Adapters::Poll.new(poller, local_adapter, synchronizer: -> {
+            synchronize(poller.adapter.snapshot)
+          })
+        end
 
         Flipper::Adapters::Poll.new(poller, memory_adapter, synchronizer: -> {
-          sync_poll(poller.adapter, poller.synced_at)
+          sync_poll(poller.adapter.snapshot, poller.synced_at)
         })
       end
 

@@ -470,6 +470,32 @@ RSpec.describe "Flipper::Cloud memory reads" do
       expect(database.get_all["search"][:boolean]).to eq("true")
     end
 
+    it "syncs a poll's flags and version together while a webhook imports into the poller" do
+      cloud, poller, memory = start_process(sync_secret: "secret")
+      thread, = start_process(sync_secret: "secret", memory: memory, poller: poller)
+      scope = cloud.cloud_configuration.send(:http_adapter).instance_variable_get(:@sync_version_scope)
+      cloud_has(1, false)
+      remote.sync_version = Flipper::SyncVersion.new(scope, 1)
+      poller.sync
+
+      # The first thread to read syncs the poll. Land the webhook between its
+      # read of the poller's flags and its read of their version.
+      stub_cloud(2, true)
+      webhooked = false
+      allow(poller.adapter).to receive(:get_all).and_wrap_original do |original, **kwargs|
+        original.call(**kwargs).tap do
+          next if webhooked
+          webhooked = true
+          cloud.sync(cache_bust: true)
+        end
+      end
+      thread.enabled?(:search)
+      cloud.sync(cache_bust: true) unless webhooked
+
+      expect(thread.enabled?(:search)).to be(true)
+      expect(database.get_all["search"][:boolean]).to eq("true")
+    end
+
     it "keeps flags when reloading from a Memory local adapter" do
       freeze_clock
       cloud, poller = start_process(sync_secret: "secret") do |config|
