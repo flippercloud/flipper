@@ -88,7 +88,7 @@ module Flipper
     def sync
       @instrumenter.instrument("poller.#{InstrumentationNamespace}", operation: :poll) do
         begin
-          @adapter.import @remote_adapter
+          @adapter.import @remote_adapter, keep_newer: true
           now = Concurrent.monotonic_time
           @last_synced_at.update { now }
           @synced_at = now

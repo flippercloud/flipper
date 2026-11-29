@@ -19,12 +19,16 @@ module Flipper
         #           :instrumenter - The instrumenter used to instrument.
         #           :raise - Should errors be raised (default: true).
         #           :cache_bust - Should cache busting be used for remote get_all (default: false).
+        #           :keep_newer - Skip remote flags with an older sync version
+        #                         than local's (default: true). Import passes
+        #                         false so restoring older flags still works.
         def initialize(local, remote, options = {})
           @local = local
           @remote = remote
           @instrumenter = options.fetch(:instrumenter, Instrumenters::Noop)
           @raise = options.fetch(:raise, true)
           @cache_bust = options.fetch(:cache_bust, false)
+          @keep_newer = options.fetch(:keep_newer, true)
         end
 
         # Public: Forces a sync.
@@ -44,7 +48,7 @@ module Flipper
           # Never replace flags with older ones from a stale remote response.
           remote_version = @remote.sync_version
           local_version = @local.sync_version if remote_version
-          if remote_version&.older_than?(local_version)
+          if @keep_newer && remote_version&.older_than?(local_version)
             @instrumenter.instrument("synchronizer_stale.flipper", {
               local_version: local_version,
               remote_version: remote_version,

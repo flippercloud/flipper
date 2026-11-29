@@ -48,12 +48,14 @@ module Flipper
     end
 
     # Public: Ensure that adapter is in sync with source adapter provided.
+    # Always applies the source's flags, even if it has an older sync version
+    # than this adapter, such as a backup being restored.
     #
     # source - The source dsl, adapter or export to import.
     #
     # Returns true if successful.
     def import(source)
-      Adapters::Sync::Synchronizer.new(self, self.class.from(source), raise: true).call
+      Adapters::Sync::Synchronizer.new(self, self.class.from(source), raise: true, keep_newer: false).call
       true
     end
 

@@ -142,16 +142,19 @@ module Flipper
       end
 
       # Public: a more efficient implementation of import for this adapter.
-      # Keeps the current flags if the source's are an older sync version.
-      # Otherwise yields the new flags and version inside the lock, before
-      # replacing the current ones.
-      def import(source)
+      # Yields the new flags and version inside the lock, before replacing the
+      # current ones.
+      #
+      # keep_newer - Keep the current flags if the source's are an older sync
+      #              version (default: false). Syncs pass true; an import
+      #              always applies, so restoring older flags works.
+      def import(source, keep_newer: false)
         adapter = self.class.from(source)
         get_all = Typecast.features_hash(adapter.get_all)
         version = adapter.sync_version
 
         synchronize do
-          unless version&.older_than?(@sync_version)
+          unless keep_newer && version&.older_than?(@sync_version)
             yield get_all, version if block_given?
             @features = nil
             @source.replace(get_all)
