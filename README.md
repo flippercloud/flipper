@@ -35,8 +35,6 @@ bundle exec flipper cloud migrate
 
 Cloud support is built into the `flipper` gem; the separate `flipper-cloud` gem is deprecated.
 
-Using Rails' global `config.active_record.table_name_prefix` (say `app_`)? Migrations apply it but the adapter doesn't, so configure the adapter with `Flipper::Adapters::ActiveRecord.new(table_prefix: "app_")`. Don't also pass `--table-prefix` to `flipper:active_record`, or you'll get `app_app_flipper_*` tables. `flipper:update` doesn't support a global prefix yet, and the adapter has no option for a global `table_name_suffix`.
-
 ### Other Ruby apps
 
 Add this line to your application's Gemfile:
