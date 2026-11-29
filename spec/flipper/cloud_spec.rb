@@ -247,6 +247,17 @@ RSpec.describe Flipper::Cloud do
       ENV.delete("FLIPPER_CLOUD_MEMORY_READS")
     end
 
+    it "reads FLIPPER_CLOUD_MEMORY_READS when the instance is built, not at set_default" do
+      original = ENV["FLIPPER_CLOUD_MEMORY_READS"]
+      ENV["FLIPPER_CLOUD_MEMORY_READS"] = "true"
+      described_class.set_default
+      ENV["FLIPPER_CLOUD_MEMORY_READS"] = "false"
+
+      expect(Flipper.instance.cloud_configuration.memory_reads?).to be(false)
+    ensure
+      ENV["FLIPPER_CLOUD_MEMORY_READS"] = original
+    end
+
     it "passes more options from the block to each instance" do
       instrumenter = Flipper::Instrumenters::Memory.new
       described_class.set_default { { instrumenter: instrumenter } }
