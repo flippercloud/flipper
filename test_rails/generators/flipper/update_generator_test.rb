@@ -1,4 +1,5 @@
 require "helper"
+require "generators/flipper/active_record_generator"
 require "generators/flipper/update_generator"
 
 class UpdateGeneratorTest < Rails::Generators::TestCase
