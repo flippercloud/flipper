@@ -27,15 +27,6 @@ bin/rails db:migrate
 
 `flipper-active_record` brings in `flipper` and stores your features in your database. `flipper:setup` creates `config/initializers/flipper.rb` and the migration. Prefer Redis, Sequel, or something else? Pick another [adapter](https://flippercloud.io/docs/adapters). Add [`flipper-ui`](https://flippercloud.io/docs/ui) for a web UI.
 
-If you set Rails' global `config.active_record.table_name_prefix` (say `app_`), the migration applies it and creates `app_flipper_*` tables, but the adapter doesn't and still looks for `flipper_*`. Give the adapter the same prefix, and don't also pass `--table-prefix` to `flipper:active_record`, or the migration will create `app_app_flipper_*`. (`flipper:update` doesn't support a global prefix yet: its migrations look for the unprefixed `flipper_gates`.)
-
-```ruby
-# config/initializers/flipper.rb
-Flipper.configure do |config|
-  config.adapter { Flipper::Adapters::ActiveRecord.new(table_prefix: "app_") }
-end
-```
-
 To move your features to [Flipper Cloud](#flipper-cloud) later (free plan, no token needed to start):
 
 ```
@@ -43,6 +34,8 @@ bundle exec flipper cloud migrate
 ```
 
 Cloud support is built into the `flipper` gem; the separate `flipper-cloud` gem is deprecated.
+
+Using Rails' global `config.active_record.table_name_prefix` (say `app_`)? Migrations apply it but the adapter doesn't, so configure the adapter with `Flipper::Adapters::ActiveRecord.new(table_prefix: "app_")`. Don't also pass `--table-prefix` to `flipper:active_record`, or you'll get `app_app_flipper_*` tables. `flipper:update` doesn't support a global prefix yet.
 
 ### Other Ruby apps
 

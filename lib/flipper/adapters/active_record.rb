@@ -30,10 +30,9 @@ module Flipper
       # feature_class - The AR class responsible for the features table.
       # gate_class - The AR class responsible for the gates table.
       # table_prefix - The prefix for the default features and gates tables.
-      #                Rails' config.active_record.table_name_prefix is not
-      #                applied to these tables, though migrations do apply it.
-      #                With a global prefix, pass the same prefix here and run
-      #                flipper:active_record without --table-prefix.
+      #                Migrations apply Rails' global table_name_prefix but
+      #                this adapter doesn't, so pass the same prefix here (and
+      #                run flipper:active_record without --table-prefix).
       #
       # Allowing the overriding of name is so you can differentiate multiple
       # instances of this adapter from each other, if, for some reason, that is
