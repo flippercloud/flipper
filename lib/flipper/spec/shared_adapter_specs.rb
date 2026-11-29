@@ -386,4 +386,18 @@ RSpec.shared_examples 'an adapter that stores its sync version' do
 
     expect(subject.sync_version).to eq(version)
   end
+
+  it 'imports a source with an older sync version from the same scope' do
+    Flipper.new(subject).enable(:search)
+    subject.sync_version = version
+
+    source = Flipper::Adapters::Memory.new
+    Flipper.new(source).enable(:stats)
+    older = Flipper::SyncVersion.new("scope", 8)
+    source.sync_version = older
+
+    expect(Flipper.new(subject).import(source)).to be(true)
+    expect(subject.features).to eq(Set["stats"])
+    expect(subject.sync_version).to eq(version)
+  end
 end
