@@ -316,6 +316,15 @@ RSpec.describe "Flipper::Cloud memory reads" do
         to_return(body: body, headers: { "flipper-sync-version" => number.to_s })
     end
 
+    # Polls Cloud's flags at number. Polls and webhook syncs both read Cloud's
+    # version over HTTP, so they share its scope.
+    def poll_cloud(cloud, poller, number, enabled)
+      scope = cloud.cloud_configuration.send(:http_adapter).instance_variable_get(:@sync_version_scope)
+      cloud_has(number, enabled)
+      remote.sync_version = Flipper::SyncVersion.new(scope, number)
+      poller.sync
+    end
+
     it "syncs the local adapter and memory with one request" do
       cloud, _poller = start_process(sync_secret: "secret")
       stub = stub_cloud(5, true)
@@ -339,12 +348,7 @@ RSpec.describe "Flipper::Cloud memory reads" do
 
     it "syncs again on the next poll after a sync it was told to do fails partway" do
       cloud, poller = start_process(sync_secret: "secret")
-      # Polls and webhook syncs both read Cloud's version over HTTP, so they
-      # share its scope.
-      scope = cloud.cloud_configuration.send(:http_adapter).instance_variable_get(:@sync_version_scope)
-      cloud_has(5, true)
-      remote.sync_version = Flipper::SyncVersion.new(scope, 5)
-      poller.sync
+      poll_cloud(cloud, poller, 5, true)
       expect(cloud.enabled?(:search)).to be(true)
       expect(database.get_all["search"][:boolean]).to eq("true")
 
@@ -433,10 +437,7 @@ RSpec.describe "Flipper::Cloud memory reads" do
     # The backstop poll's snapshot is older than a webhook's sync. A thread
     # that hasn't read since that poll must not sync the snapshot over it.
     def poll_then_webhook(cloud, poller)
-      scope = cloud.cloud_configuration.send(:http_adapter).instance_variable_get(:@sync_version_scope)
-      cloud_has(1, false)
-      remote.sync_version = Flipper::SyncVersion.new(scope, 1)
-      poller.sync
+      poll_cloud(cloud, poller, 1, false)
       expect(cloud.enabled?(:search)).to be(false)
 
       stub_cloud(2, true)
@@ -456,27 +457,18 @@ RSpec.describe "Flipper::Cloud memory reads" do
 
     it "keeps a webhook's flags when another instance reads after an older poll without memory reads" do
       local = versionless_class.new(database)
-      poller = Flipper::Poller.new(remote_adapter: remote, shutdown_automatically: false)
-      allow(poller).to receive(:start)
-      build = lambda do
-        configuration = Flipper::Cloud::Configuration.new(token: "asdf", sync_secret: "secret",
-          telemetry_enabled: false, local_adapter: local)
-        allow(configuration).to receive(:poller).and_return(poller)
-        Flipper::Cloud::DSL.new(configuration)
-      end
-      poll_then_webhook(build.call, poller)
+      cloud, poller = start_process(sync_secret: "secret", memory: nil) { |config| config.adapter { local } }
+      poll_then_webhook(cloud, poller)
 
-      expect(build.call.enabled?(:search)).to be(true)
+      instance, = start_process(sync_secret: "secret", memory: nil, poller: poller) { |config| config.adapter { local } }
+      expect(instance.enabled?(:search)).to be(true)
       expect(database.get_all["search"][:boolean]).to eq("true")
     end
 
     it "syncs a poll's flags and version together while a webhook imports into the poller" do
       cloud, poller, memory = start_process(sync_secret: "secret")
       thread, = start_process(sync_secret: "secret", memory: memory, poller: poller)
-      scope = cloud.cloud_configuration.send(:http_adapter).instance_variable_get(:@sync_version_scope)
-      cloud_has(1, false)
-      remote.sync_version = Flipper::SyncVersion.new(scope, 1)
-      poller.sync
+      poll_cloud(cloud, poller, 1, false)
 
       # The first thread to read syncs the poll. Land the webhook between its
       # read of the poller's flags and its read of their version.
@@ -490,6 +482,8 @@ RSpec.describe "Flipper::Cloud memory reads" do
         end
       end
       thread.enabled?(:search)
+      # Reading a snapshot never reads the poller's flags apart from their
+      # version, so the webhook only lands mid-read without the fix.
       cloud.sync(cache_bust: true) unless webhooked
 
       expect(thread.enabled?(:search)).to be(true)

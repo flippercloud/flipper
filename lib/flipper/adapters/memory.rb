@@ -145,11 +145,10 @@ module Flipper
       # together, so a sync from it can't pair one import's flags with
       # another's version.
       def snapshot
-        synchronize do
-          copy = self.class.new(@source)
-          copy.sync_version = @sync_version
-          copy
-        end
+        copy = Memory.new(nil, threadsafe: false)
+        # Shallow is enough: writes replace a feature's gates, never edit them.
+        synchronize { copy.restore(@source.dup, @sync_version) }
+        copy
       end
 
       # Public: a more efficient implementation of import for this adapter.
@@ -171,6 +170,13 @@ module Flipper
         end
 
         true
+      end
+
+      protected
+
+      def restore(source, version)
+        @source = source
+        @sync_version = version
       end
 
       private

@@ -134,10 +134,9 @@ module Flipper
         # Fetch once for the poller, the local adapter and memory.
         snapshot = Flipper::Adapters::Memory.new(remote.get_all(cache_bust: cache_bust))
         snapshot.sync_version = remote.sync_version
-        # Threads and instances that haven't read since the last poll sync the
-        # poller's flags on their next read. Give it these, so they don't sync
-        # its older ones over this sync, which a local adapter that can't
-        # store a sync version can't refuse.
+        # Update the poller too, so threads that haven't read since its last
+        # poll don't sync its older flags over these. A local adapter without
+        # a sync version couldn't refuse them.
         poller.adapter.import(snapshot)
 
         if @memory
@@ -196,10 +195,8 @@ module Flipper
         Flipper::Adapters::DualWrite.new(poll_adapter, http_adapter)
       end
 
-      def synchronize(remote, options = {})
-        Flipper::Adapters::Sync::Synchronizer.new(local_adapter, remote, {
-          instrumenter: instrumenter,
-        }.merge(options)).call
+      def synchronize(remote)
+        Flipper::Adapters::Sync::Synchronizer.new(local_adapter, remote, instrumenter: instrumenter).call
       end
 
       # Syncs the local adapter, where the version check uses the version other
@@ -254,15 +251,7 @@ module Flipper
 
       def poll_adapter
         poller = poller()
-        # Syncs read a snapshot, because a forced sync imports into the
-        # poller's adapter while threads sync from it.
-        unless @memory
-          local = local_adapter
-          return Flipper::Adapters::Poll.new(poller, local, synchronizer: -> {
-            Flipper::Adapters::Sync::Synchronizer.new(local, poller.adapter.snapshot,
-              instrumenter: instrumenter).call
-          })
-        end
+        return Flipper::Adapters::Poll.new(poller, local_adapter) unless @memory
 
         Flipper::Adapters::Poll.new(poller, memory_adapter, synchronizer: -> {
           sync_poll(poller.adapter, poller.synced_at)
