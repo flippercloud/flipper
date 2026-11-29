@@ -283,8 +283,11 @@ module Flipper
           return if @store.sync_version == version
         end
 
-        # Copied only when syncing, since most reads find the poll synced.
+        # Copied only when syncing, since most reads find the poll synced. A
+        # forced sync may have replaced the poll since the check above.
         snapshot = polled.snapshot
+        return if snapshot.sync_version != version && @memory.synced?(snapshot.sync_version)
+
         @memory.sync(snapshot.sync_version) { sync_memory(snapshot) }
       rescue StandardError
         # Reads keep working from memory if the local adapter is down.
