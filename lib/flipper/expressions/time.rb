@@ -13,8 +13,10 @@ module Flipper
           ::Time.parse(value).utc
         when ::Time
           value.getutc
+        when ::DateTime
+          value.to_time.utc
         when ::Date
-          ::Time.parse(value.iso8601).utc
+          ::Time.utc(value.year, value.month, value.day)
         end
       rescue ArgumentError, RangeError
         nil

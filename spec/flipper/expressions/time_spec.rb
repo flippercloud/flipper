@@ -42,8 +42,19 @@ RSpec.describe Flipper::Expressions::Time do
       expect(described_class.call(time.to_datetime)).to eq(time)
     end
 
-    it "returns time for Date input" do
-      expect(described_class.call(Date.new(2026, 11, 1))).to eq(Date.new(2026, 11, 1).to_time)
+    it "returns time for DateTime input with an offset" do
+      datetime = DateTime.new(2026, 11, 1, 9, 30, 0, "-05:00")
+      expect(described_class.call(datetime)).to eq(::Time.utc(2026, 11, 1, 14, 30))
+    end
+
+    it "returns midnight UTC for Date input regardless of the server time zone" do
+      %w[UTC America/New_York Asia/Tokyo].each do |zone|
+        with_time_zone(zone) do
+          result = described_class.call(Date.new(2026, 11, 1))
+          expect(result).to eq(::Time.utc(2026, 11, 1)), "TZ=#{zone} gave #{result.inspect}"
+          expect(result).to be_utc
+        end
+      end
     end
 
     it "returns nil for values that aren't times" do
@@ -51,5 +62,13 @@ RSpec.describe Flipper::Expressions::Time do
         expect(described_class.call(value)).to be_nil
       end
     end
+  end
+
+  def with_time_zone(zone)
+    original = ENV["TZ"]
+    ENV["TZ"] = zone
+    yield
+  ensure
+    ENV["TZ"] = original
   end
 end
