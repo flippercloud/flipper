@@ -101,6 +101,15 @@ RSpec.describe Flipper::CLI do
       it { should have_attributes(status: 1, stderr: /invalid argument.*positive number/) }
     end
 
+    ["-p 1/0", "-t 1/0"].each do |option|
+      describe "feature -a User;1 #{option}" do
+        it do
+          expect(subject).to have_attributes(status: 1, stdout: "", stderr: "invalid argument: percentage denominator must not be zero\n")
+          expect(Flipper.features).to be_empty
+        end
+      end
+    end
+
     describe %|feature -x '{"Nope":[]}'| do
       it { should have_attributes(status: 1, stderr: /Invalid expression.*Nope/m) }
     end

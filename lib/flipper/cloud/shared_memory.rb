@@ -22,9 +22,10 @@ module Flipper
       # adapter, which another process may be syncing. A sync writes its
       # version before its flags, so the copy can have only some of them under
       # the new version. reload then copies again until a copy changes nothing
-      # RECOPY_INTERVAL after the last one that did.
+      # RECOPY_INTERVAL after the last one that did. Keeps the current flags if
+      # the source's are an older sync version.
       def import(source, recopy: false)
-        super(source) do |features, version|
+        super(source, keep_newer: true) do |features, version|
           @changed_at = now if recopy && (version != @sync_version || features != @source)
           @recopy = recopy && now - @changed_at < RECOPY_INTERVAL
         end

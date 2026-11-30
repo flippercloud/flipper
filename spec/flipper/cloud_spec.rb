@@ -48,7 +48,7 @@ RSpec.describe Flipper::Cloud do
 
   context 'initialize with token and options' do
     it 'sets correct url' do
-      stub_request(:any, %r{fakeflipper.com}).to_return
+      stub_request(:any, %r{fakeflipper.com}).to_return(status: 200)
       instance = described_class.new(token: 'asdf', url: 'https://www.fakeflipper.com/sadpanda')
       # pardon the nesting...
       memoized = instance.adapter
@@ -245,6 +245,17 @@ RSpec.describe Flipper::Cloud do
       expect(store.count(:get)).to eq(1)
     ensure
       ENV.delete("FLIPPER_CLOUD_MEMORY_READS")
+    end
+
+    it "reads FLIPPER_CLOUD_MEMORY_READS when the instance is built, not at set_default" do
+      original = ENV["FLIPPER_CLOUD_MEMORY_READS"]
+      ENV["FLIPPER_CLOUD_MEMORY_READS"] = "true"
+      described_class.set_default
+      ENV["FLIPPER_CLOUD_MEMORY_READS"] = "false"
+
+      expect(Flipper.instance.cloud_configuration.memory_reads?).to be(false)
+    ensure
+      ENV["FLIPPER_CLOUD_MEMORY_READS"] = original
     end
 
     it "passes more options from the block to each instance" do

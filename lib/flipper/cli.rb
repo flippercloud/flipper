@@ -356,8 +356,12 @@ module Flipper
       end
 
       def run(argv)
-        # Parse argv and call action with arguments
-        @action.call(*permute(argv))
+        args = begin
+          permute(argv)
+        rescue ZeroDivisionError
+          raise OptionParser::InvalidArgument, "percentage denominator must not be zero"
+        end
+        @action.call(*args)
       end
 
       def action(&block)

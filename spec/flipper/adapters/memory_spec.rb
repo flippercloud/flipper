@@ -29,17 +29,25 @@ RSpec.describe Flipper::Adapters::Memory do
     let(:newer) { Flipper::SyncVersion.new("scope", 10) }
     let(:older) { Flipper::SyncVersion.new("scope", 8) }
 
-    it "keeps current flags when the source has an older sync version" do
+    it "keeps current flags when syncing a source with an older sync version" do
       subject.import(source_with(true, newer))
-      subject.import(source_with(false, older))
+      subject.import(source_with(false, older), keep_newer: true)
 
       expect(subject.features).to eq(Set["search"])
       expect(subject.sync_version).to eq(newer)
     end
 
-    it "imports flags with the same or a newer sync version" do
-      subject.import(source_with(true, older))
-      subject.import(source_with(false, newer))
+    it "imports a source with an older sync version by default" do
+      subject.import(source_with(true, newer))
+      subject.import(source_with(false, older))
+
+      expect(subject.features).to eq(Set.new)
+      expect(subject.sync_version).to eq(newer)
+    end
+
+    it "syncs flags with the same or a newer sync version" do
+      subject.import(source_with(true, older), keep_newer: true)
+      subject.import(source_with(false, newer), keep_newer: true)
 
       expect(subject.features).to eq(Set.new)
       expect(subject.sync_version).to eq(newer)
