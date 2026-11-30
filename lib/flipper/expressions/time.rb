@@ -12,8 +12,8 @@ module Flipper
         case value
         when Numeric
           ::Time.at(value).utc
-        when ::String
-          ::Time.parse(value).utc
+        when ::String # a string with no offset is UTC, like a plain Date
+          call(::DateTime.parse(value))
         when ::Time
           value.getutc
         when ::Date # and DateTime; a plain Date is midnight UTC

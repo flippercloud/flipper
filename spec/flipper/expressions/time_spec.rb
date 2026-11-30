@@ -62,6 +62,20 @@ RSpec.describe Flipper::Expressions::Time do
       ENV["TZ"] = original
     end
 
+    it "reads a string without an offset as UTC outside a UTC server time zone" do
+      original = ENV["TZ"]
+      ENV["TZ"] = "America/New_York"
+      expect(described_class.call("2026-11-01T09:30")).to eq(::Time.utc(2026, 11, 1, 9, 30))
+      expect(described_class.call("2026-11-01")).to eq(::Time.utc(2026, 11, 1))
+    ensure
+      ENV["TZ"] = original
+    end
+
+    it "keeps the offset and fractional seconds of a string" do
+      expect(described_class.call("2026-11-01T09:30:00.5-05:00")).to eq(::Time.utc(2026, 11, 1, 14, 30, Rational(1, 2)))
+      expect(described_class.call("2026-11-01T09:30:00 EST")).to eq(::Time.utc(2026, 11, 1, 14, 30))
+    end
+
     it "returns nil for values that aren't times" do
       [nil, true, {}, [], "", "not a time", "2026-13-45", Float::INFINITY, Float::NAN].each do |value|
         expect(described_class.call(value)).to be_nil
