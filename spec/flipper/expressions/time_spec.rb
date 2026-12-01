@@ -82,6 +82,10 @@ RSpec.describe Flipper::Expressions::Time do
       expect(described_class.call("1582-10-10T09:30:00Z")).to eq(::Time.utc(1582, 10, 10, 9, 30))
     end
 
+    it "returns nil for a string with a zone name it can't read" do
+      expect(described_class.call("2026-11-01T09:30:00 America/Chicago")).to be_nil
+    end
+
     it "reads a zone abbreviation in a string" do
       expect(described_class.call("2026-11-01T09:30:00 EST")).to eq(::Time.utc(2026, 11, 1, 14, 30))
     end
