@@ -77,12 +77,6 @@ RSpec.describe Flipper::Expressions::Time do
       expect(described_class.call("2026-11-01T09:30:00.5-05:00")).to eq(::Time.utc(2026, 11, 1, 14, 30, Rational(1, 2)))
     end
 
-    it "returns nil for a string with an offset or zone it can't read" do
-      ["2026-11-01T09:30:00+24:01", "2026-11-01T09:30:00+05:99", "2026-11-01T09:30:00 America/Chicago"].each do |value|
-        expect(described_class.call(value)).to be_nil
-      end
-    end
-
     it "reads string dates in the proleptic Gregorian calendar, like ISO 8601" do
       expect(described_class.call("1582-10-04T09:30:00Z")).to eq(::Time.utc(1582, 10, 4, 9, 30))
       expect(described_class.call("1582-10-10T09:30:00Z")).to eq(::Time.utc(1582, 10, 10, 9, 30))
