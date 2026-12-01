@@ -316,6 +316,15 @@ RSpec.describe "Flipper::Cloud memory reads" do
         to_return(body: body, headers: { "flipper-sync-version" => number.to_s })
     end
 
+    # Polls Cloud's flags at number. Polls and webhook syncs both read Cloud's
+    # version over HTTP, so they share its scope.
+    def poll_cloud(cloud, poller, number, enabled)
+      scope = cloud.cloud_configuration.send(:http_adapter).instance_variable_get(:@sync_version_scope)
+      cloud_has(number, enabled)
+      remote.sync_version = Flipper::SyncVersion.new(scope, number)
+      poller.sync
+    end
+
     it "syncs the local adapter and memory with one request" do
       cloud, _poller = start_process(sync_secret: "secret")
       stub = stub_cloud(5, true)
@@ -339,12 +348,7 @@ RSpec.describe "Flipper::Cloud memory reads" do
 
     it "syncs again on the next poll after a sync it was told to do fails partway" do
       cloud, poller = start_process(sync_secret: "secret")
-      # Polls and webhook syncs both read Cloud's version over HTTP, so they
-      # share its scope.
-      scope = cloud.cloud_configuration.send(:http_adapter).instance_variable_get(:@sync_version_scope)
-      cloud_has(5, true)
-      remote.sync_version = Flipper::SyncVersion.new(scope, 5)
-      poller.sync
+      poll_cloud(cloud, poller, 5, true)
       expect(cloud.enabled?(:search)).to be(true)
       expect(database.get_all["search"][:boolean]).to eq("true")
 
@@ -405,6 +409,85 @@ RSpec.describe "Flipper::Cloud memory reads" do
       Flipper.new(database).enable(:analytics) # and finished
       now[0] = 110
       expect(other.enabled?(:analytics)).to be(true)
+    end
+
+    # A third-party local adapter that can't store the sync version.
+    let(:versionless_class) do
+      Class.new do
+        include Flipper::Adapter
+
+        def initialize(adapter)
+          @adapter = adapter
+        end
+
+        %i[features get get_multi add remove clear enable disable].each do |name|
+          define_method(name) { |*args| @adapter.public_send(name, *args) }
+        end
+
+        def get_all(**kwargs)
+          @adapter.get_all(**kwargs)
+        end
+
+        def sync_version; end
+
+        def sync_version=(_version); end
+      end
+    end
+
+    # The backstop poll's snapshot is older than a webhook's sync. A thread
+    # that hasn't read since that poll must not sync the snapshot over it.
+    def poll_then_webhook(cloud, poller)
+      poll_cloud(cloud, poller, 1, false)
+      expect(cloud.enabled?(:search)).to be(false)
+
+      stub_cloud(2, true)
+      cloud.sync(cache_bust: true)
+      expect(cloud.enabled?(:search)).to be(true)
+    end
+
+    it "keeps a webhook's flags when another thread reads after an older poll" do
+      local = versionless_class.new(database)
+      cloud, poller, memory = start_process(sync_secret: "secret") { |config| config.adapter { local } }
+      poll_then_webhook(cloud, poller)
+
+      thread, = start_process(sync_secret: "secret", memory: memory, poller: poller) { |config| config.adapter { local } }
+      expect(thread.enabled?(:search)).to be(true)
+      expect(database.get_all["search"][:boolean]).to eq("true")
+    end
+
+    it "keeps a webhook's flags when another instance reads after an older poll without memory reads" do
+      local = versionless_class.new(database)
+      cloud, poller = start_process(sync_secret: "secret", memory: nil) { |config| config.adapter { local } }
+      poll_then_webhook(cloud, poller)
+
+      instance, = start_process(sync_secret: "secret", memory: nil, poller: poller) { |config| config.adapter { local } }
+      expect(instance.enabled?(:search)).to be(true)
+      expect(database.get_all["search"][:boolean]).to eq("true")
+    end
+
+    it "syncs a poll's flags and version together while a webhook imports into the poller" do
+      cloud, poller, memory = start_process(sync_secret: "secret")
+      thread, = start_process(sync_secret: "secret", memory: memory, poller: poller)
+      poll_cloud(cloud, poller, 1, false)
+
+      # The first thread to read syncs the poll. Land the webhook between its
+      # read of the poller's flags and its read of their version.
+      stub_cloud(2, true)
+      webhooked = false
+      allow(poller.adapter).to receive(:get_all).and_wrap_original do |original, **kwargs|
+        original.call(**kwargs).tap do
+          next if webhooked
+          webhooked = true
+          cloud.sync(cache_bust: true)
+        end
+      end
+      thread.enabled?(:search)
+      # Reading a snapshot never reads the poller's flags apart from their
+      # version, so the webhook only lands mid-read without the fix.
+      cloud.sync(cache_bust: true) unless webhooked
+
+      expect(thread.enabled?(:search)).to be(true)
+      expect(database.get_all["search"][:boolean]).to eq("true")
     end
 
     it "keeps flags when reloading from a Memory local adapter" do

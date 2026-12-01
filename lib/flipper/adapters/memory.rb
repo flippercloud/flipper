@@ -141,6 +141,16 @@ module Flipper
         "#<#{self.class.name}:#{object_id} #{attributes.join(', ')}>"
       end
 
+      # Public: Returns a copy of the flags and their sync version, read
+      # together, so a sync from it can't pair one import's flags with
+      # another's version.
+      def snapshot
+        copy = Memory.new(nil, threadsafe: false)
+        # Shallow is enough: writes replace a feature's gates, never edit them.
+        synchronize { copy.restore(@source.dup, @sync_version) }
+        copy
+      end
+
       # Public: a more efficient implementation of import for this adapter.
       # Yields the new flags and version inside the lock, before replacing the
       # current ones.
@@ -165,6 +175,13 @@ module Flipper
         end
 
         true
+      end
+
+      protected
+
+      def restore(source, version)
+        @source = source
+        @sync_version = version
       end
 
       private

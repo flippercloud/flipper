@@ -20,7 +20,7 @@ module Flipper
         @adapter = adapter
         @poller = poller
         @synchronizer = options.fetch(:synchronizer) {
-          -> { Flipper::Adapters::Sync::Synchronizer.new(@adapter, @poller.adapter).call }
+          -> { Flipper::Adapters::Sync::Synchronizer.new(@adapter, poller_snapshot).call }
         }
         @last_synced_at = 0
         # Flipper::Poller has a lock-free synced_at. Other pollers may only
@@ -82,6 +82,13 @@ module Flipper
       end
 
       private
+
+      # The poller imports while threads sync from it, so read its flags and
+      # version together when it's a Memory adapter, as Flipper::Poller's is.
+      def poller_snapshot
+        adapter = @poller.adapter
+        adapter.is_a?(Memory) ? adapter.snapshot : adapter
+      end
 
       def synced_adapter
         @poller.start

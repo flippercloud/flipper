@@ -137,7 +137,7 @@ When Cloud is your default (`FLIPPER_CLOUD_TOKEN` is set, with Rails or `Flipper
 - Memory is filled from your adapter when the process boots, so flags are there even if Cloud isn't reachable.
 - Changes you make in your app go to Cloud, your adapter, and that process's Memory. Other processes get them from Cloud like any other change, as described below.
 - **Polling** (the default): every process polls Cloud every 10 seconds, and each change is written to your adapter and Memory on the next feature check.
-- **Webhooks** (`FLIPPER_CLOUD_SYNC_SECRET` set): the process that gets the webhook updates your adapter and its Memory right away. Other processes reload Memory from your adapter every 10 seconds, and every process polls Cloud every 5 minutes in case a webhook is missed.
+- **Webhooks** (`FLIPPER_CLOUD_SYNC_SECRET` set): the process that gets the webhook updates your adapter and its Memory right away. Other processes reload Memory from your adapter every 10 seconds if it stores the sync version (every built-in adapter does), and every process polls Cloud every 5 minutes in case a webhook is missed. With an adapter that can't store it, other processes get the change on that poll.
 - If your adapter is down, feature checks keep working from Memory. A sync that can't be written to your adapter is written again on the next sync.
 - Adapters added with `config.use` (like `Strict` and `ActorLimit`) still wrap reads and writes.
 - [Named instances](#named-instances) that call `cloud` read the same way, each from its own Memory.

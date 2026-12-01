@@ -131,13 +131,20 @@ module Flipper
       # Public: Force a sync.
       def sync(cache_bust: false)
         remote = http_adapter
-        return synchronize(remote, cache_bust: cache_bust) unless @memory
-
-        # Fetch once for both the local adapter and memory.
+        # Fetch once for the poller, the local adapter and memory.
         snapshot = Flipper::Adapters::Memory.new(remote.get_all(cache_bust: cache_bust))
         snapshot.sync_version = remote.sync_version
-        # Tracked like a poll's sync, so one that fails partway is synced again.
-        @memory.sync(snapshot.sync_version) { sync_memory(snapshot) }
+        # Update the poller too, so threads that haven't read since its last
+        # poll don't sync its older flags over these. A local adapter without
+        # a sync version couldn't refuse them.
+        poller.adapter.import(snapshot)
+
+        if @memory
+          # Tracked like a poll's sync, so one that fails partway is synced again.
+          @memory.sync(snapshot.sync_version) { sync_memory(snapshot) }
+        else
+          synchronize(snapshot)
+        end
         nil
       end
 
@@ -188,10 +195,8 @@ module Flipper
         Flipper::Adapters::DualWrite.new(poll_adapter, http_adapter)
       end
 
-      def synchronize(remote, options = {})
-        Flipper::Adapters::Sync::Synchronizer.new(local_adapter, remote, {
-          instrumenter: instrumenter,
-        }.merge(options)).call
+      def synchronize(remote)
+        Flipper::Adapters::Sync::Synchronizer.new(local_adapter, remote, instrumenter: instrumenter).call
       end
 
       # Syncs the local adapter, where the version check uses the version other
@@ -258,8 +263,8 @@ module Flipper
       # Once the version is synced, one thread per poll checks whether another
       # process stored a different one, so the rest don't query the local
       # adapter. A check that fails gives the poll back to the next thread.
-      def sync_poll(snapshot, polled_at)
-        version = snapshot.sync_version
+      def sync_poll(polled, polled_at)
+        version = polled.sync_version
         claimed = false
         if @memory.synced?(version)
           claimed = @memory.claim_store_check(polled_at)
@@ -267,7 +272,12 @@ module Flipper
           return if @store.sync_version == version
         end
 
-        @memory.sync(version) { sync_memory(snapshot) }
+        # Copied only when syncing, since most reads find the poll synced. A
+        # forced sync may have replaced the poll since the check above.
+        snapshot = polled.snapshot
+        return if snapshot.sync_version != version && @memory.synced?(snapshot.sync_version)
+
+        @memory.sync(snapshot.sync_version) { sync_memory(snapshot) }
       rescue StandardError
         # Reads keep working from memory if the local adapter is down.
         @memory.release_store_check(polled_at) if claimed
