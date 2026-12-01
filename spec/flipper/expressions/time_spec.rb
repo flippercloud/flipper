@@ -52,27 +52,32 @@ RSpec.describe Flipper::Expressions::Time do
       expect(described_class.call(datetime)).to eq(::Time.utc(2026, 11, 1, 8, 59, Rational(31, 2)))
     end
 
-    it "returns midnight UTC for Date input outside a UTC server time zone" do
-      original = ENV["TZ"]
-      ENV["TZ"] = "America/New_York"
-      result = described_class.call(Date.new(2026, 11, 1))
-      expect(result).to eq(::Time.utc(2026, 11, 1))
-      expect(result.utc?).to be(true)
-    ensure
-      ENV["TZ"] = original
-    end
+    context "outside a UTC server time zone" do
+      around do |example|
+        original = ENV["TZ"]
+        ENV["TZ"] = "America/New_York"
+        example.run
+      ensure
+        ENV["TZ"] = original
+      end
 
-    it "reads a string without an offset as UTC outside a UTC server time zone" do
-      original = ENV["TZ"]
-      ENV["TZ"] = "America/New_York"
-      expect(described_class.call("2026-11-01T09:30")).to eq(::Time.utc(2026, 11, 1, 9, 30))
-      expect(described_class.call("2026-11-01")).to eq(::Time.utc(2026, 11, 1))
-    ensure
-      ENV["TZ"] = original
+      it "returns midnight UTC for Date input" do
+        result = described_class.call(Date.new(2026, 11, 1))
+        expect(result).to eq(::Time.utc(2026, 11, 1))
+        expect(result.utc?).to be(true)
+      end
+
+      it "reads a string without an offset as UTC" do
+        expect(described_class.call("2026-11-01T09:30")).to eq(::Time.utc(2026, 11, 1, 9, 30))
+        expect(described_class.call("2026-11-01")).to eq(::Time.utc(2026, 11, 1))
+      end
     end
 
     it "keeps the offset and fractional seconds of a string" do
       expect(described_class.call("2026-11-01T09:30:00.5-05:00")).to eq(::Time.utc(2026, 11, 1, 14, 30, Rational(1, 2)))
+    end
+
+    it "reads a zone abbreviation in a string" do
       expect(described_class.call("2026-11-01T09:30:00 EST")).to eq(::Time.utc(2026, 11, 1, 14, 30))
     end
 
