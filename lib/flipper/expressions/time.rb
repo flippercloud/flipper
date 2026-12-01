@@ -13,8 +13,6 @@ module Flipper
         when Numeric
           ::Time.at(value).utc
         when ::String # a string with no offset is UTC, like a plain Date
-          parts = ::Date._parse(value)
-          return if parts[:zone] && parts[:offset].nil? # a zone name it can't read
           call(::DateTime.parse(value, true, ::Date::GREGORIAN))
         when ::Time
           value.getutc
