@@ -1,3 +1,4 @@
+require "flipper/expression/cast"
 require "flipper/sem_ver"
 
 module Flipper
@@ -7,10 +8,12 @@ module Flipper
     #
     #   { "GreaterThanOrEqualTo" => [{ "SemVer" => [{ "Property" => ["app_version"] }] }, { "SemVer" => ["2.3.1"] }] }
     #
-    # Returns nil for anything that isn't a version, like Time and Number. A
-    # missing or malformed property then fails the ordering comparisons (<, <=,
-    # >, >=) instead of raising, while Equal and NotEqual compare it as nil.
+    # Returns nil for anything that isn't a version, like Time and Number, and
+    # Expression#evaluate fails every comparison with it, Equal and NotEqual
+    # included.
     class SemVer
+      extend Expression::Cast
+
       def self.call(value)
         case value
         when Flipper::SemVer

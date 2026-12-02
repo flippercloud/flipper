@@ -91,5 +91,42 @@ RSpec.describe Flipper::Expressions::Time do
         expect(described_class.call(value)).to be_nil
       end
     end
+
+    it "returns nil for a string with a zone it can't read instead of reading it as UTC" do
+      [
+        "2026-11-01T09:30:00 America/Chicago",
+        "2026-11-01T09:30:00 garbage",
+        "2026-11-01T09:30:00+05:99",
+        "2026-11-01T09:30:00+0599",
+        "2026-11-01T09:30:00+24:01",
+        "2026-11-01T09:30:00+2401",
+        "2026-11-01T09:30:00+24:00",
+        "2026-11-01T09:30:00+0000099",
+        "2026-11-01T09:30:00+9.5",
+      ].each do |value|
+        expect(described_class.call(value)).to be_nil, "expected #{value.inspect} to be nil"
+      end
+    end
+
+    it "reads the offsets and zones that Time and DateTime write" do
+      expect(described_class.call("2026-11-01T09:30:00-05:00[America/Chicago]")).to eq(::Time.utc(2026, 11, 1, 14, 30))
+      expect(described_class.call("2026-11-01T09:30:00Z[UTC]")).to eq(::Time.utc(2026, 11, 1, 9, 30))
+      expect(described_class.call("2026-11-01T09:30:00 GMT+5")).to eq(::Time.utc(2026, 11, 1, 4, 30))
+      expect(described_class.call("2026-11-01 09:30:00 -0500")).to eq(::Time.utc(2026, 11, 1, 14, 30))
+      expect(described_class.call("2026-11-01T09:30:00+05:30:15")).to eq(::Time.utc(2026, 11, 1, 3, 59, 45))
+      expect(described_class.call("2026-11-01T09:30:00-23:59")).to eq(::Time.utc(2026, 11, 2, 9, 29))
+      expect(described_class.call("Sun, 01 Nov 2026 09:30:00 GMT")).to eq(::Time.utc(2026, 11, 1, 9, 30))
+      expect(described_class.call("Sun, 01 Nov 2026 09:30:00.000000000 CST -06:00")).to eq(::Time.utc(2026, 11, 1, 15, 30))
+    end
+
+    it "returns nil instead of raising for badly encoded or overlong strings" do
+      ["2026-11-01T09:30:00Z\xFF", "2026-11-01T09:30:00Z".encode("UTF-16LE"), "2026-11-01T09:30:00Z" * 10].each do |value|
+        expect(described_class.call(value)).to be_nil
+      end
+    end
+  end
+
+  describe "shared examples" do
+    it_behaves_like "the shared expression examples", "Time"
   end
 end

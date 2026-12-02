@@ -346,4 +346,43 @@ RSpec.describe Flipper::Expression do
       expect(expression.always_true?).to be(false)
     end
   end
+
+  describe "#evaluate with a cast it can't read" do
+    let(:unreadable) { { properties: { "created_at" => "not a time" } } }
+
+    it "fails NotEqual and Equal" do
+      not_equal = described_class.build({"NotEqual" => [{"Time" => {"Property" => "created_at"}}, {"Time" => "2026-11-01T09:30:00Z"}]})
+      equal = described_class.build({"Equal" => [{"Time" => {"Property" => "created_at"}}, {"Time" => {"Property" => "created_at"}}]})
+
+      expect(not_equal.evaluate(unreadable)).to be(false)
+      expect(equal.evaluate(unreadable)).to be(false)
+    end
+
+    it "fails comparisons through a cast around it" do
+      expression = described_class.build({"LessThan" => [{"Number" => {"Time" => {"Property" => "created_at"}}}, 1_793_525_400]})
+      expect(expression.evaluate(unreadable)).to be(false)
+    end
+
+    it "returns nil for the cast itself and passes nil to other functions" do
+      expect(described_class.build({"Number" => {"Time" => {"Property" => "created_at"}}}).evaluate(unreadable)).to be_nil
+      expect(described_class.build({"String" => {"Time" => {"Property" => "created_at"}}}).evaluate(unreadable)).to eq("")
+      expect(described_class.build({"Any" => [{"Time" => {"Property" => "created_at"}}]}).evaluate(unreadable)).to be(false)
+    end
+
+    it "still compares a missing property without a cast as nil" do
+      expression = described_class.build({"NotEqual" => [{"Property" => "plan"}, "basic"]})
+      expect(expression.evaluate(properties: {})).to be(true)
+    end
+
+    it "keeps the gate closed through Flipper.enabled?" do
+      flipper = build_flipper
+      flipper.enable_expression :new_ui, Flipper.time(Flipper.property(:created_at)).neq(Flipper.time("2026-11-01T09:30:00Z"))
+
+      ["not a time", "2026-11-01T09:30:00 America/Chicago", nil].each do |created_at|
+        actor = Flipper::Actor.new("User;1", "created_at" => created_at)
+        expect(flipper.enabled?(:new_ui, actor)).to be(false), "expected #{created_at.inspect} to be false"
+      end
+      expect(flipper.enabled?(:new_ui, Flipper::Actor.new("User;1", "created_at" => "2026-11-02T09:30:00Z"))).to be(true)
+    end
+  end
 end
