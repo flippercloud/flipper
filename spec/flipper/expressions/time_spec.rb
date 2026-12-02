@@ -101,12 +101,18 @@ RSpec.describe Flipper::Expressions::Time do
         "2026-11-01T09:30:00+24:01",
         "2026-11-01T09:30:00+2401",
         "2026-11-01T09:30:00+24:00",
+        "2026-11-01T09:30:00+0000099",
+        "2026-11-01T09:30:00+9.5",
+        "2026-11-01T09:30:00[America/Chicago]",
       ].each do |value|
         expect(described_class.call(value)).to be_nil, "expected #{value.inspect} to be nil"
       end
     end
 
     it "reads the offsets and zones that Time and DateTime write" do
+      expect(described_class.call("2026-11-01T09:30:00-05:00[America/Chicago]")).to eq(::Time.utc(2026, 11, 1, 14, 30))
+      expect(described_class.call("2026-11-01T09:30:00Z[UTC]")).to eq(::Time.utc(2026, 11, 1, 9, 30))
+      expect(described_class.call("2026-11-01T09:30:00 GMT+5")).to eq(::Time.utc(2026, 11, 1, 4, 30))
       expect(described_class.call("2026-11-01 09:30:00 -0500")).to eq(::Time.utc(2026, 11, 1, 14, 30))
       expect(described_class.call("2026-11-01T09:30:00+05:30:15")).to eq(::Time.utc(2026, 11, 1, 3, 59, 45))
       expect(described_class.call("2026-11-01T09:30:00-23:59")).to eq(::Time.utc(2026, 11, 2, 9, 29))

@@ -1,3 +1,4 @@
+require "flipper/expression/cast"
 require "flipper/sem_ver"
 
 module Flipper

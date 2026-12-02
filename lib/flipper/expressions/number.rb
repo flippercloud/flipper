@@ -1,3 +1,5 @@
+require "flipper/expression/cast"
+
 module Flipper
   module Expressions
     class Number
