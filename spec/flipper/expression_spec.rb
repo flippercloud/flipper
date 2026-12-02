@@ -375,7 +375,7 @@ RSpec.describe Flipper::Expression do
     end
 
     it "keeps the gate closed through Flipper.enabled?" do
-      flipper = Flipper.new(Flipper::Adapters::Memory.new)
+      flipper = build_flipper
       flipper.enable_expression :new_ui, Flipper.time(Flipper.property(:created_at)).neq(Flipper.time("2026-11-01T09:30:00Z"))
 
       ["not a time", "2026-11-01T09:30:00 America/Chicago", nil].each do |created_at|

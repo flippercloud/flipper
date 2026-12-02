@@ -1,4 +1,5 @@
 require "flipper/expression/builder"
+require "flipper/expression/cast"
 require "flipper/expression/constant"
 
 module Flipper
@@ -8,13 +9,12 @@ module Flipper
     PruneResult = Struct.new(:expression, :constant_value, keyword_init: true)
     private_constant :PruneResult
 
-    # Casts return nil for a value they can't read, like a malformed time.
+    # A Cast returns nil for a value it can't read, like a malformed time.
     # Evaluation swaps that nil for UNREADABLE, which fails every comparison
     # (even NotEqual) and makes any cast around it unreadable too. Every other
     # function, and the result of #evaluate, sees nil.
     UNREADABLE = Object.new.freeze
-    CASTS = %w[Number SemVer Time].freeze
-    private_constant :UNREADABLE, :CASTS
+    private_constant :UNREADABLE
 
     # Raised by .build for a function this version of Flipper doesn't have,
     # like one added in a newer release. A NameError, so existing rescues of
@@ -62,7 +62,10 @@ module Flipper
       end
       @function = Expressions.const_get(function_name, false)
       @args = args
-      @cast = CASTS.include?(@name)
+      @cast = @function.is_a?(Cast)
+      @call_with_context = @function.method(:call).parameters.any? do |type, param|
+        param == :context && [:key, :keyreq].include?(type)
+      end
     end
 
     def evaluate(context = {})
@@ -118,14 +121,14 @@ module Flipper
         arg.is_a?(Expression) ? arg.evaluate_or_unreadable(context) : arg.evaluate(context)
       end
 
-      if values.any? { |value| UNREADABLE.equal?(value) }
+      if values.any?(UNREADABLE)
         return UNREADABLE if @cast
         return false if function <= Expressions::Comparable
 
         values = values.map { |value| UNREADABLE.equal?(value) ? nil : value }
       end
 
-      value = call_with_context? ? function.call(*values, context: context) : function.call(*values)
+      value = @call_with_context ? function.call(*values, context: context) : function.call(*values)
       @cast && value.nil? ? UNREADABLE : value
     end
 
@@ -180,14 +183,6 @@ module Flipper
       end
 
       nil
-    end
-
-    private
-
-    def call_with_context?
-      function.method(:call).parameters.any? do |type, name|
-        name == :context && [:key, :keyreq].include?(type)
-      end
     end
   end
 end
