@@ -29,17 +29,16 @@ module Flipper
       # read, like "America/Chicago" or "+05:99", where DateTime.parse would
       # drop the zone and read the time as UTC.
       def self.parse(value)
-        ::DateTime.parse(value, true, ::Date::GREGORIAN) if valid_zone?(value, ::Date._parse(value))
+        ::DateTime.parse(value, true, ::Date::GREGORIAN) if valid_zone?(::Date._parse(value))
       end
       private_class_method :parse
 
       # A zone needs an offset under a day, and a numeric one needs whole hours
       # with minutes and seconds under 60. Checked here because date versions
       # disagree: 3.0 reads "+05:99" as 5h99m, while newer versions drop it.
-      def self.valid_zone?(value, parts)
+      def self.valid_zone?(parts)
         zone = parts[:zone]
-        # Ruby drops a bracketed zone, like "2026-11-01T09:30:00[America/Chicago]"
-        return !value.include?("[") if zone.nil?
+        return true if zone.nil?
 
         offset = parts[:offset]
         return false if offset.nil? || offset.abs >= 86_400

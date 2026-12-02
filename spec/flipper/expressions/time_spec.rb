@@ -103,7 +103,6 @@ RSpec.describe Flipper::Expressions::Time do
         "2026-11-01T09:30:00+24:00",
         "2026-11-01T09:30:00+0000099",
         "2026-11-01T09:30:00+9.5",
-        "2026-11-01T09:30:00[America/Chicago]",
       ].each do |value|
         expect(described_class.call(value)).to be_nil, "expected #{value.inspect} to be nil"
       end

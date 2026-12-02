@@ -1,4 +1,5 @@
 require "flipper/expression/cast"
+require "flipper/typecast"
 
 module Flipper
   module Expressions
