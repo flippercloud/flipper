@@ -8,6 +8,14 @@ module Flipper
     PruneResult = Struct.new(:expression, :constant_value, keyword_init: true)
     private_constant :PruneResult
 
+    # Casts return nil for a value they can't read, like a malformed time.
+    # Evaluation swaps that nil for UNREADABLE, which fails every comparison
+    # (even NotEqual) and makes any cast around it unreadable too. Every other
+    # function, and the result of #evaluate, sees nil.
+    UNREADABLE = Object.new.freeze
+    CASTS = %w[Number SemVer Time].freeze
+    private_constant :UNREADABLE, :CASTS
+
     # Raised by .build for a function this version of Flipper doesn't have,
     # like one added in a newer release. A NameError, so existing rescues of
     # NameError keep working.
@@ -54,14 +62,12 @@ module Flipper
       end
       @function = Expressions.const_get(function_name, false)
       @args = args
+      @cast = CASTS.include?(@name)
     end
 
     def evaluate(context = {})
-      if call_with_context?
-        function.call(*args.map {|arg| arg.evaluate(context) }, context: context)
-      else
-        function.call(*args.map {|arg| arg.evaluate(context) })
-      end
+      value = evaluate_or_unreadable(context)
+      UNREADABLE.equal?(value) ? nil : value
     end
 
     def eql?(other)
@@ -106,6 +112,22 @@ module Flipper
     end
 
     protected
+
+    def evaluate_or_unreadable(context)
+      values = args.map do |arg|
+        arg.is_a?(Expression) ? arg.evaluate_or_unreadable(context) : arg.evaluate(context)
+      end
+
+      if values.any? { |value| UNREADABLE.equal?(value) }
+        return UNREADABLE if @cast
+        return false if function <= Expressions::Comparable
+
+        values = values.map { |value| UNREADABLE.equal?(value) ? nil : value }
+      end
+
+      value = call_with_context? ? function.call(*values, context: context) : function.call(*values)
+      @cast && value.nil? ? UNREADABLE : value
+    end
 
     def prune_empty_groups_with_identity
       return PruneResult.new(expression: self) unless group?

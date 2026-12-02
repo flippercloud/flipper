@@ -91,5 +91,53 @@ RSpec.describe Flipper::Expressions::Time do
         expect(described_class.call(value)).to be_nil
       end
     end
+
+    it "returns nil for a string with a zone it can't read instead of reading it as UTC" do
+      [
+        "2026-11-01T09:30:00 America/Chicago",
+        "2026-11-01T09:30:00 garbage",
+        "2026-11-01T09:30:00+05:99",
+        "2026-11-01T09:30:00+0599",
+        "2026-11-01T09:30:00+24:01",
+        "2026-11-01T09:30:00+2401",
+        "2026-11-01T09:30:00+24:00",
+      ].each do |value|
+        expect(described_class.call(value)).to be_nil, "expected #{value.inspect} to be nil"
+      end
+    end
+
+    it "reads the offsets and zones that Time and DateTime write" do
+      expect(described_class.call("2026-11-01 09:30:00 -0500")).to eq(::Time.utc(2026, 11, 1, 14, 30))
+      expect(described_class.call("2026-11-01T09:30:00+05:30:15")).to eq(::Time.utc(2026, 11, 1, 3, 59, 45))
+      expect(described_class.call("2026-11-01T09:30:00-23:59")).to eq(::Time.utc(2026, 11, 2, 9, 29))
+      expect(described_class.call("Sun, 01 Nov 2026 09:30:00 GMT")).to eq(::Time.utc(2026, 11, 1, 9, 30))
+      expect(described_class.call("Sun, 01 Nov 2026 09:30:00.000000000 CST -06:00")).to eq(::Time.utc(2026, 11, 1, 15, 30))
+    end
+
+    it "reads a leap second as the second before it, like DateTime.parse" do
+      expect(described_class.call("2026-12-31T23:59:60Z")).to eq(::Time.utc(2026, 12, 31, 23, 59, 59))
+    end
+
+    it "fills in a partial date like DateTime.parse" do
+      expect(described_class.call("Nov 1 09:30")).to eq(DateTime.parse("Nov 1 09:30").to_time.utc)
+    end
+
+    it "returns nil instead of raising for badly encoded or overlong strings" do
+      ["2026-11-01T09:30:00Z\xFF", "2026-11-01T09:30:00Z".encode("UTF-16LE"), "2026-11-01T09:30:00Z" * 10].each do |value|
+        expect(described_class.call(value)).to be_nil
+      end
+    end
+  end
+
+  describe "shared examples" do
+    examples = Flipper::Typecast.from_json(FlipperRoot.join("spec/fixtures/expressions/Time.json").read)
+
+    examples.fetch("valid").each do |example|
+      it "evaluates #{Flipper::Typecast.to_json(example["expression"])} with #{Flipper::Typecast.to_json(example["context"] || {})}" do
+        context = (example["context"] || {}).transform_keys(&:to_sym)
+        result = Flipper::Expression.build(example["expression"]).evaluate(context)
+        expect(example["result"]["enum"]).to include(result)
+      end
+    end
   end
 end
