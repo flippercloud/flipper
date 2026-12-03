@@ -105,7 +105,7 @@ module Flipper
       # Returns a Hash of Flipper::Gate#key => value.
       def get(feature)
         gates = with_connection(@gate_class) { @gate_class.where(feature_key: feature.key).pluck(:key, :value) }
-        result_for_gates(feature, gates)
+        result_for_gates(gates, feature.gates)
       end
 
       def get_multi(features)
@@ -119,7 +119,7 @@ module Flipper
 
           result = {}
           features.each do |feature|
-            result[feature.key] = result_for_gates(feature, grouped_gates[feature.key])
+            result[feature.key] = result_for_gates(grouped_gates[feature.key], feature.gates)
           end
           result
         end
@@ -144,9 +144,8 @@ module Flipper
 
           # build up the result hash
           result = Hash.new { |hash, key| hash[key] = default_config }
-          features = grouped_gates.keys.map { |key| Flipper::Feature.new(key, self) }
-          features.each do |feature|
-            result[feature.key] = result_for_gates(feature, grouped_gates[feature.key])
+          grouped_gates.each do |feature_key, feature_gates|
+            result[feature_key.to_s] = result_for_gates(feature_gates)
           end
           result.default_proc = nil
           result
@@ -309,7 +308,7 @@ module Flipper
         nil
       end
 
-      def result_for_gates(feature, gates)
+      def result_for_gates(gates, gate_list = Flipper::Feature.gates)
         # Bucket rows by gate key in one pass instead of re-scanning all rows
         # for each of the feature's gates. Features with many enabled actors
         # can have thousands of rows. Rows with a nil key come from the outer
@@ -322,7 +321,7 @@ module Flipper
         end
 
         result = {}
-        feature.gates.each do |gate|
+        gate_list.each do |gate|
           values = values_by_key && values_by_key[gate.key]
           result[gate.key] =
             case gate.data_type
