@@ -1,4 +1,6 @@
 require 'sequel'
+require 'open3'
+require 'rbconfig'
 
 Sequel::Model.db = Sequel.sqlite(':memory:')
 Sequel.extension :migration, :core_extensions
@@ -28,6 +30,19 @@ RSpec.describe Flipper::Adapters::Sequel do
   it_should_behave_like 'a flipper adapter'
   it_should_behave_like 'an adapter that stores its sync version'
   it_should_behave_like 'an adapter that protects its sync version key'
+
+  it 'warns when initialized before migrating a new database' do
+    _, stderr, status = Open3.capture3(RbConfig.ruby, '-Ilib', '-e', <<~RUBY)
+      require 'sequel'
+      Sequel::Model.db = Sequel.sqlite(':memory:')
+      require 'flipper-sequel'
+
+      Flipper.instance
+    RUBY
+
+    expect(status).to be_success, stderr
+    expect(stderr).to include(described_class::VALUE_TO_TEXT_WARNING)
+  end
 
   context 'requiring "flipper-sequel"' do
     before do

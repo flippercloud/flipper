@@ -271,7 +271,7 @@ module Flipper
       # Check if value column is text instead of string
       # See https://github.com/flippercloud/flipper/pull/692
       def value_not_text?
-        "text".casecmp(@gate_class.db_schema[:value][:db_type]) != 0
+        "text".casecmp(@gate_class.db_schema&.dig(:value, :db_type)) != 0
       end
     end
   end
