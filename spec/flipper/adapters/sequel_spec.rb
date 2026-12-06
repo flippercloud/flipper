@@ -32,7 +32,7 @@ RSpec.describe Flipper::Adapters::Sequel do
   it_should_behave_like 'an adapter that protects its sync version key'
 
   it 'warns when initialized before migrating a new database' do
-    _, stderr, status = Open3.capture3(RbConfig.ruby, '-Ilib', '-e', <<~RUBY)
+    _, stderr, status = Open3.capture3(RbConfig.ruby, '-I', FlipperRoot.join('lib').to_s, '-e', <<~RUBY)
       require 'sequel'
       Sequel::Model.db = Sequel.sqlite(':memory:')
       require 'flipper-sequel'
@@ -41,7 +41,11 @@ RSpec.describe Flipper::Adapters::Sequel do
     RUBY
 
     expect(status).to be_success, stderr
-    expect(stderr).to include(described_class::VALUE_TO_TEXT_WARNING)
+    expect(stderr).to include('Run the Flipper Sequel migrations.')
+  end
+
+  it 'does not warn once the value column supports text' do
+    expect { subject }.not_to output.to_stderr
   end
 
   context 'requiring "flipper-sequel"' do

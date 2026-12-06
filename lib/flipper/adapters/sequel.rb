@@ -33,6 +33,8 @@ module Flipper
         Your database needs to be migrated to use the latest Flipper features.
         See https://github.com/flippercloud/flipper/issues/557
       EOS
+      MISSING_VALUE_WARNING = "Flipper's Sequel gates table is missing its value column. Run the Flipper Sequel migrations."
+      private_constant :MISSING_VALUE_WARNING
 
       # Public: Initialize a new Sequel adapter instance.
       #
@@ -51,7 +53,8 @@ module Flipper
         @feature_class = options.fetch(:feature_class) { Feature }
         @gate_class = options.fetch(:gate_class) { Gate }
 
-        warn VALUE_TO_TEXT_WARNING if value_not_text?
+        warning = gate_value_schema_warning
+        warn warning if warning
       end
 
       # Private: The sync version lives in the gates table under the reserved
@@ -211,7 +214,10 @@ module Flipper
         clear_feature = options.fetch(:clear, false)
         json_feature = options.fetch(:json, false)
 
-        raise VALUE_TO_TEXT_WARNING if json_feature && value_not_text?
+        if json_feature
+          warning = gate_value_schema_warning
+          raise warning if warning
+        end
 
         @gate_class.db.transaction do
           clear(feature) if clear_feature
@@ -270,8 +276,11 @@ module Flipper
 
       # Check if value column is text instead of string
       # See https://github.com/flippercloud/flipper/pull/692
-      def value_not_text?
-        "text".casecmp(@gate_class.db_schema&.dig(:value, :db_type)) != 0
+      def gate_value_schema_warning
+        db_type = @gate_class.db_schema&.dig(:value, :db_type)
+        return MISSING_VALUE_WARNING if db_type.nil?
+
+        VALUE_TO_TEXT_WARNING unless "text".casecmp(db_type) == 0
       end
     end
   end
