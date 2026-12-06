@@ -10,9 +10,12 @@ RSpec.describe Flipper::CLI do
   Result = Struct.new(:status, :stdout, :stderr, keyword_init: true)
 
   before do
-    # Prentend stdout/stderr a TTY to test colorization
+    # Make the in-process color assertions independent of the caller's terminal.
     allow(stdout).to receive(:tty?).and_return(true)
     allow(stderr).to receive(:tty?).and_return(true)
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with('TERM').and_return('xterm')
+    allow(ENV).to receive(:[]).with('NO_COLOR').and_return(nil)
   end
 
   # Infer the command from the description
