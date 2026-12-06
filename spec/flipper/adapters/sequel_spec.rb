@@ -48,6 +48,16 @@ RSpec.describe Flipper::Adapters::Sequel do
     expect { subject }.not_to output.to_stderr
   end
 
+  it 'keeps the text upgrade warning for a legacy varchar value column' do
+    Sequel.sqlite(':memory:') do |database|
+      database.create_table(:legacy_gates) { String :value }
+      legacy_gate_class = Class.new(Sequel::Model(database[:legacy_gates]))
+
+      expect { described_class.new(gate_class: legacy_gate_class) }
+        .to output(described_class::VALUE_TO_TEXT_WARNING).to_stderr
+    end
+  end
+
   context 'requiring "flipper-sequel"' do
     before do
       Flipper.configuration = nil

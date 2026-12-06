@@ -33,7 +33,7 @@ module Flipper
         Your database needs to be migrated to use the latest Flipper features.
         See https://github.com/flippercloud/flipper/issues/557
       EOS
-      MISSING_VALUE_WARNING = "Flipper's Sequel gates table is missing its value column. Run the Flipper Sequel migrations."
+      MISSING_VALUE_WARNING = "Flipper's Sequel gates table or its value column is missing. Run the Flipper Sequel migrations."
       private_constant :MISSING_VALUE_WARNING
 
       # Public: Initialize a new Sequel adapter instance.
