@@ -79,6 +79,24 @@ RSpec.describe Flipper::Adapters::Redis do
 
     it_should_behave_like 'a flipper adapter'
 
+    it 'does not wait for a Redis connection when there are no features to read' do
+      adapter = subject
+      checked_out = Queue.new
+      release = Queue.new
+      holder = Thread.new do
+        client.with do
+          checked_out << true
+          release.pop
+        end
+      end
+
+      checked_out.pop
+      expect(adapter.get_multi([])).to eq({})
+    ensure
+      release << true if release
+      holder&.join
+    end
+
     describe 'with a key_prefix' do
       let(:subject) { described_class.new(client, key_prefix: "lockbox:") }
       let(:feature) { Flipper::Feature.new(:search, subject) }
