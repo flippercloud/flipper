@@ -1,4 +1,5 @@
 require 'flipper/adapters/failsafe'
+require 'flipper/adapters/instrumented'
 
 RSpec.describe Flipper::Adapters::Failsafe do
   subject { described_class.new(memory_adapter, options) }
@@ -11,7 +12,10 @@ RSpec.describe Flipper::Adapters::Failsafe do
   it_should_behave_like 'an adapter that stores its sync version'
 
   it 'includes the wrapped storage in the adapter stack' do
-    expect(flipper.adapter_stack).to eq('memoizable -> failsafe -> memory')
+    wrapped = Flipper::Adapters::Instrumented.new(memory_adapter)
+    flipper = Flipper.new(described_class.new(wrapped))
+
+    expect(flipper.adapter_stack).to eq('memoizable -> failsafe -> instrumented -> memory')
   end
 
   context 'when disaster strikes' do

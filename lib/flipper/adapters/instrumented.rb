@@ -10,8 +10,11 @@ module Flipper
       # Private: The name of instrumentation events.
       InstrumentationName = "adapter_operation.#{InstrumentationNamespace}".freeze
 
+      # Public: The wrapped adapter.
+      attr_reader :adapter
+
       # Private: What is used to instrument all the things.
-      attr_reader :adapter, :instrumenter
+      attr_reader :instrumenter
 
       # Internal: Initializes a new adapter instance.
       #
