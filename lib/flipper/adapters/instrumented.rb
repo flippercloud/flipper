@@ -11,7 +11,7 @@ module Flipper
       InstrumentationName = "adapter_operation.#{InstrumentationNamespace}".freeze
 
       # Private: What is used to instrument all the things.
-      attr_reader :instrumenter
+      attr_reader :adapter, :instrumenter
 
       # Internal: Initializes a new adapter instance.
       #

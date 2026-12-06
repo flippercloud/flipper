@@ -3,6 +3,8 @@ module Flipper
     class Failsafe
       include ::Flipper::Adapter
 
+      attr_reader :adapter
+
       # Public: Build a new Failsafe instance.
       #
       # adapter   - Flipper adapter to guard.

@@ -10,6 +10,10 @@ RSpec.describe Flipper::Adapters::Failsafe do
   it_should_behave_like 'a flipper adapter'
   it_should_behave_like 'an adapter that stores its sync version'
 
+  it 'includes the wrapped storage in the adapter stack' do
+    expect(flipper.adapter_stack).to eq('memoizable -> failsafe -> memory')
+  end
+
   context 'when disaster strikes' do
     before do
       expect(flipper[feature.name].enable).to be(true)
