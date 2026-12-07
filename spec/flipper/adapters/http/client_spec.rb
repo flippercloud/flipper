@@ -122,7 +122,7 @@ RSpec.describe Flipper::Adapters::Http::Client do
     RUBY
 
     _, stderr, status = Bundler.with_unbundled_env do
-      Open3.capture3(env, RbConfig.ruby, "-Ilib", "-e", script, chdir: File.expand_path("../../../..", __dir__))
+      Open3.capture3(env, RbConfig.ruby, "-Ilib", "-e", script, chdir: FlipperRoot.to_s)
     end
 
     expect(status).to be_success, stderr
