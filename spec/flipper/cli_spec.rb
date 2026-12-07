@@ -10,9 +10,18 @@ RSpec.describe Flipper::CLI do
   Result = Struct.new(:status, :stdout, :stderr, keyword_init: true)
 
   before do
-    # Prentend stdout/stderr a TTY to test colorization
+    # Pretend stdout/stderr are TTYs for the in-process CLI.
     allow(stdout).to receive(:tty?).and_return(true)
     allow(stderr).to receive(:tty?).and_return(true)
+  end
+
+  around(:example, :color_output) do |example|
+    previous_term, previous_no_color = ENV.values_at('TERM', 'NO_COLOR')
+    ENV['TERM'] = 'xterm'
+    ENV.delete('NO_COLOR')
+    example.run
+  ensure
+    ENV['TERM'], ENV['NO_COLOR'] = previous_term, previous_no_color
   end
 
   # Infer the command from the description
@@ -41,14 +50,14 @@ RSpec.describe Flipper::CLI do
 
   describe "enable" do
     describe "feature" do
-      it do
+      it 'prints the enabled state in green', :color_output do
         expect(subject).to have_attributes(status: 0, stdout: /feature.*\e\[32m.*enabled/)
         expect(Flipper).to be_enabled(:feature)
       end
     end
 
     describe "-a User;1 feature" do
-      it do
+      it 'prints the actor state in yellow', :color_output do
         expect(subject).to have_attributes(status: 0, stdout: /feature.*\e\[33m.*enabled.*User;1/m)
         expect(Flipper).to be_enabled(:feature, Flipper::Actor.new("User;1"))
       end
