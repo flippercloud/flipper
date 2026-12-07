@@ -17,6 +17,10 @@ RSpec.describe Flipper::Adapters::Instrumented do
   it_should_behave_like 'a flipper adapter'
   it_should_behave_like 'an adapter that stores its sync version'
 
+  it 'includes the wrapped storage in the adapter stack' do
+    expect(Flipper.new(subject).adapter_stack).to eq('memoizable -> instrumented -> memory')
+  end
+
   describe '#sync_version' do
     it 'records the instrumentation' do
       version = Flipper::SyncVersion.new("scope", 10)
