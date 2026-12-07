@@ -173,6 +173,9 @@ module Flipper
       end
 
       def read_many_features(features)
+        features = features.to_a
+        return {} if features.empty?
+
         docs = docs_for(features)
         result = {}
         features.zip(docs) do |feature, doc|
