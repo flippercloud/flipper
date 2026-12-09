@@ -1,3 +1,5 @@
+require "open3"
+require "socket"
 require "flipper/adapters/http/client"
 
 RSpec.describe Flipper::Adapters::Http::Client do
@@ -79,5 +81,54 @@ RSpec.describe Flipper::Adapters::Http::Client do
         expect(stub).to have_been_requested
       end
     end
+  end
+
+  it "makes requests without net/http preloaded" do
+    server = TCPServer.new("127.0.0.1", 0)
+    port = server.addr[1]
+    stop = false
+    server_thread = Thread.new do
+      until stop
+        next unless IO.select([server], nil, nil, 0.05)
+
+        socket = server.accept_nonblock(exception: false)
+        next if socket == :wait_readable
+
+        begin
+          while IO.select([socket], nil, nil, 1) && (line = socket.gets)
+            break if line == "\r\n"
+          end
+          socket.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+        rescue IOError, Errno::EPIPE, Errno::ECONNRESET
+          # Ignore probes or clients that disconnect early.
+        ensure
+          socket.close
+        end
+      end
+    end
+
+    # RUBYLIB finds bundled gems (CI installs them outside GEM_HOME) without
+    # loading Bundler or WebMock, which would load net/http for us.
+    env = { "RUBYLIB" => $LOAD_PATH.join(File::PATH_SEPARATOR) }
+    script = <<~RUBY
+      require "flipper/adapters/http/client"
+      client = Flipper::Adapters::Http::Client.new(
+        url: "http://127.0.0.1:#{port}",
+        open_timeout: 5,
+        read_timeout: 5,
+      )
+      response = client.get("/features")
+      abort "unexpected response: \#{response.code} \#{response.body}" unless response.code == "200" && response.body == "ok"
+    RUBY
+
+    _, stderr, status = Bundler.with_unbundled_env do
+      Open3.capture3(env, RbConfig.ruby, "-Ilib", "-e", script, chdir: FlipperRoot.to_s)
+    end
+
+    expect(status).to be_success, stderr
+  ensure
+    stop = true
+    server_thread&.join(5)
+    server&.close
   end
 end
