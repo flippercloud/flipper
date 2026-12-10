@@ -1,3 +1,5 @@
+require 'net/http'
+require 'socket'
 require 'uri'
 require 'openssl'
 require 'flipper/version'

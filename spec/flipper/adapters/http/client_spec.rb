@@ -1,3 +1,4 @@
+require "open3"
 require "flipper/adapters/http/client"
 
 RSpec.describe Flipper::Adapters::Http::Client do
@@ -79,5 +80,17 @@ RSpec.describe Flipper::Adapters::Http::Client do
         expect(stub).to have_been_requested
       end
     end
+  end
+
+  it "loads net/http and socket itself, as flipper/cloud/migrate needs outside Rails" do
+    # A child process so nothing else has loaded them. RUBYLIB finds the bundled gems
+    # (CI installs them outside GEM_HOME) without loading Bundler or WebMock.
+    env = { "RUBYLIB" => $LOAD_PATH.join(File::PATH_SEPARATOR) }
+    script = "require 'flipper/adapters/http/client'; exit(defined?(Net::HTTP::Get) && defined?(Socket) ? 0 : 1)"
+    _, stderr, status = Bundler.with_unbundled_env do
+      Open3.capture3(env, RbConfig.ruby, "-Ilib", "-e", script, chdir: FlipperRoot.to_s)
+    end
+
+    expect(status).to be_success, stderr
   end
 end
