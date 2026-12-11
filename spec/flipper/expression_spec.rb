@@ -2,6 +2,24 @@ require 'flipper/expression'
 
 RSpec.describe Flipper::Expression do
   describe "#build" do
+    it "raises UnknownFunction, a NameError, for an expression it does not know" do
+      expect {
+        described_class.build({"Unreleased" => [1]})
+      }.to raise_error(Flipper::Expression::UnknownFunction, /uninitialized constant Flipper::Expressions::Unreleased/) { |error|
+        expect(error).to be_a(NameError)
+      }
+    end
+
+    ["Integer", "Object", "Kernel", "Flipper::Expressions::Equal"].each do |name|
+      it "raises UnknownFunction for #{name}, which is not defined on Flipper::Expressions" do
+        expect {
+          described_class.build({name => [1]})
+        }.to raise_error(Flipper::Expression::UnknownFunction) { |error|
+          expect(error.name).to eq(name.to_sym)
+        }
+      end
+    end
+
     it "can build Equal" do
       expression = described_class.build({
         "Equal" => [
@@ -144,6 +162,25 @@ RSpec.describe Flipper::Expression do
       expect(expression.function).to be(Flipper::Expressions::Property)
       expect(expression.args).to eq([Flipper.constant("flipper_id")])
     end
+
+    it "can build SemVer" do
+      expression = described_class.build({
+        "SemVer" => ["2.3.1"]
+      })
+
+      expect(expression).to be_instance_of(Flipper::Expression)
+      expect(expression.function).to be(Flipper::Expressions::SemVer)
+      expect(expression.args).to eq([Flipper.constant("2.3.1")])
+    end
+
+    it "can build a single function argument without an array" do
+      expression = described_class.build({
+        "Number" => { "Property" => "age" }
+      })
+
+      expect(expression).to eq(described_class.build({ "Number" => [{ "Property" => ["age"] }] }))
+      expect(expression.value).to eq({ "Number" => [{ "Property" => ["age"] }] })
+    end
   end
 
   describe "#eql?" do
@@ -183,6 +220,27 @@ RSpec.describe Flipper::Expression do
       expression = described_class.build("foo")
       other = described_class.build("bar")
       expect(expression == other).to be(false)
+    end
+  end
+
+  describe "#hash" do
+    it "matches for equal expressions and constants" do
+      expect(Flipper.property(:plan).eq("basic").hash).to eq(Flipper.property(:plan).eq("basic").hash)
+      expect(described_class.build("foo").hash).to eq(described_class.build("foo").hash)
+    end
+
+    it "matches for equal integer and float constants" do
+      expect(described_class.build(1).hash).to eq(described_class.build(1.0).hash)
+    end
+
+    it "lets uniq collapse equal expressions" do
+      expressions = [
+        Flipper.property(:plan).eq("basic"),
+        Flipper.property(:plan).eq("basic"),
+        described_class.build("foo"),
+        described_class.build("foo"),
+      ]
+      expect(expressions.uniq.size).to eq(2)
     end
   end
 
@@ -286,6 +344,45 @@ RSpec.describe Flipper::Expression do
     it "returns false for conditional expressions" do
       expression = described_class.build({"Equal" => [{"Property" => ["plan"]}, "basic"]})
       expect(expression.always_true?).to be(false)
+    end
+  end
+
+  describe "#evaluate with a cast it can't read" do
+    let(:unreadable) { { properties: { "created_at" => "not a time" } } }
+
+    it "fails NotEqual and Equal" do
+      not_equal = described_class.build({"NotEqual" => [{"Time" => {"Property" => "created_at"}}, {"Time" => "2026-11-01T09:30:00Z"}]})
+      equal = described_class.build({"Equal" => [{"Time" => {"Property" => "created_at"}}, {"Time" => {"Property" => "created_at"}}]})
+
+      expect(not_equal.evaluate(unreadable)).to be(false)
+      expect(equal.evaluate(unreadable)).to be(false)
+    end
+
+    it "fails comparisons through a cast around it" do
+      expression = described_class.build({"LessThan" => [{"Number" => {"Time" => {"Property" => "created_at"}}}, 1_793_525_400]})
+      expect(expression.evaluate(unreadable)).to be(false)
+    end
+
+    it "returns nil for the cast itself and passes nil to other functions" do
+      expect(described_class.build({"Number" => {"Time" => {"Property" => "created_at"}}}).evaluate(unreadable)).to be_nil
+      expect(described_class.build({"String" => {"Time" => {"Property" => "created_at"}}}).evaluate(unreadable)).to eq("")
+      expect(described_class.build({"Any" => [{"Time" => {"Property" => "created_at"}}]}).evaluate(unreadable)).to be(false)
+    end
+
+    it "still compares a missing property without a cast as nil" do
+      expression = described_class.build({"NotEqual" => [{"Property" => "plan"}, "basic"]})
+      expect(expression.evaluate(properties: {})).to be(true)
+    end
+
+    it "keeps the gate closed through Flipper.enabled?" do
+      flipper = build_flipper
+      flipper.enable_expression :new_ui, Flipper.time(Flipper.property(:created_at)).neq(Flipper.time("2026-11-01T09:30:00Z"))
+
+      ["not a time", "2026-11-01T09:30:00 America/Chicago", nil].each do |created_at|
+        actor = Flipper::Actor.new("User;1", "created_at" => created_at)
+        expect(flipper.enabled?(:new_ui, actor)).to be(false), "expected #{created_at.inspect} to be false"
+      end
+      expect(flipper.enabled?(:new_ui, Flipper::Actor.new("User;1", "created_at" => "2026-11-02T09:30:00Z"))).to be(true)
     end
   end
 end

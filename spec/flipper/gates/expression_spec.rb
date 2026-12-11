@@ -41,6 +41,42 @@ RSpec.describe Flipper::Gates::Expression do
       end
     end
 
+    context 'for an expression this version of flipper does not know' do
+      it 'returns false' do
+        expression = {"GreaterThan" => [{"Unreleased" => [{"Property" => ["age"]}]}, 21]}
+        expect(subject.open?(context(expression, properties: {age: 30}))).to be(false)
+      end
+
+      it 'returns false for a name that is only a top-level constant' do
+        expression = {"Integer" => [{"Property" => ["age"]}]}
+        expect(subject.open?(context(expression, properties: {age: 30}))).to be(false)
+      end
+    end
+
+    context 'for a time expression on a property the actor does not have' do
+      it 'returns false' do
+        time = Flipper.time(Flipper.property(:trial_ends_at))
+        expression = Flipper.now.gt(time)
+        expect(subject.open?(context(expression.value))).to be(false)
+      end
+    end
+
+    context 'for expressions on property values of the wrong type' do
+      [
+        ["a hash as a number", { "GreaterThan" => [{ "Number" => [{ "Property" => ["x"] }] }, 1] }, { "x" => { "a" => 1 } }],
+        ["an array as a percentage", { "GreaterThan" => [{ "Percentage" => [{ "Property" => ["x"] }] }, 1] }, { "x" => [1] }],
+        ["an array as a percentage under a limit", { "LessThan" => [{ "Percentage" => [{ "Property" => ["x"] }] }, 1] }, { "x" => [1] }],
+        ["a missing percentage", { "PercentageOfActors" => [{ "Property" => ["flipper_id"] }, { "Property" => ["x"] }] }, {}],
+        ["a string percentage", { "PercentageOfActors" => [{ "Property" => ["flipper_id"] }, { "Property" => ["x"] }] }, { "x" => "50" }],
+        ["a string as a random max", { "LessThan" => [{ "Random" => [{ "Property" => ["x"] }] }, 1] }, { "x" => "abc" }],
+        ["infinity as a time", { "GreaterThan" => [{ "Now" => [] }, { "Time" => [{ "Property" => ["x"] }] }] }, { "x" => Float::INFINITY }],
+      ].each do |description, expression, properties|
+        it "returns false for #{description}" do
+          expect(subject.open?(context(expression, properties: properties))).to be(false)
+        end
+      end
+    end
+
     context 'for expression that evaluates to false' do
       it 'returns false' do
         expression = Flipper.boolean(true).eq(false)
@@ -97,6 +133,33 @@ RSpec.describe Flipper::Gates::Expression do
         expression = Flipper.property(:type).eq("User")
         context = context(expression.value, properties: {type: "Org"})
         expect(subject.open?(context)).to be(false)
+      end
+    end
+
+    context 'for semver expressions' do
+      let(:expression) do
+        Flipper.semver(Flipper.property(:app_version)).gte(Flipper.semver("2.3.1"))
+      end
+
+      it 'enables for versions at or above the minimum' do
+        ["2.3.1", "2.10.0", "v3"].each do |app_version|
+          context = context(expression.value, properties: {app_version: app_version})
+          expect(subject.open?(context)).to be(true), "expected #{app_version} to be enabled"
+        end
+      end
+
+      it 'does not enable for versions below the minimum' do
+        ["2.3.0", "2.3.1-beta.1", "1.99.99"].each do |app_version|
+          context = context(expression.value, properties: {app_version: app_version})
+          expect(subject.open?(context)).to be(false), "expected #{app_version} to be disabled"
+        end
+      end
+
+      it 'does not enable for missing or malformed versions' do
+        [nil, "", "not a version", 2.3].each do |app_version|
+          properties = app_version.nil? ? {} : {app_version: app_version}
+          expect(subject.open?(context(expression.value, properties: properties))).to be(false)
+        end
       end
     end
 

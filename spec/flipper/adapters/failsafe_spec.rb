@@ -1,4 +1,5 @@
 require 'flipper/adapters/failsafe'
+require 'flipper/adapters/instrumented'
 
 RSpec.describe Flipper::Adapters::Failsafe do
   subject { described_class.new(memory_adapter, options) }
@@ -8,6 +9,18 @@ RSpec.describe Flipper::Adapters::Failsafe do
   let(:flipper) { Flipper.new(subject) }
 
   it_should_behave_like 'a flipper adapter'
+  it_should_behave_like 'an adapter that stores its sync version'
+
+  it 'includes the wrapped storage in the adapter stack' do
+    expect(flipper.adapter_stack).to eq('memoizable -> failsafe -> memory')
+  end
+
+  it 'walks the complete stack when the wrapped adapter is another wrapper' do
+    wrapped = Flipper::Adapters::Instrumented.new(memory_adapter)
+    nested = Flipper.new(described_class.new(wrapped))
+
+    expect(nested.adapter_stack).to eq('memoizable -> failsafe -> instrumented -> memory')
+  end
 
   context 'when disaster strikes' do
     before do
@@ -29,6 +42,8 @@ RSpec.describe Flipper::Adapters::Failsafe do
     it { expect(subject.get_all).to eq({}) }
     it { expect(feature.enable).to eq(false) }
     it { expect(feature.disable).to eq(false) }
+    it { expect(subject.sync_version).to be_nil }
+    it { expect(subject.sync_version = Flipper::SyncVersion.new("scope", 10)).to be_a(Flipper::SyncVersion) }
 
     context 'when used via Flipper' do
       it { expect(flipper.features).to eq(Set.new) }

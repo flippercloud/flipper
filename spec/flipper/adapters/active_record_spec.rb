@@ -1,3 +1,4 @@
+require "open3"
 SpecHelpers.silence { require 'flipper/adapters/active_record' }
 require 'active_record/connection_adapters/sqlite3_adapter'
 
@@ -14,6 +15,13 @@ RSpec.describe Flipper::Adapters::ActiveRecord do
     migration = ERB.new(File.read(template_path))
     migration_version = "[#{ActiveRecord::VERSION::MAJOR}.#{ActiveRecord::VERSION::MINOR}]"
     eval migration.result_with_hash(migration_version: migration_version) # defines CreateFlipperTables
+  end
+
+  # Loading the adapter configures Flipper to use it. Clear that so the next
+  # spec's flipper_reset doesn't query a database that has been dropped.
+  after(:each) do
+    Flipper.instance = nil
+    Flipper.configuration = nil
   end
 
   [
@@ -35,7 +43,7 @@ RSpec.describe Flipper::Adapters::ActiveRecord do
     {
       "adapter" => "postgresql",
       "encoding" => "unicode",
-      "host" => "127.0.0.1",
+      "host" => ENV["POSTGRES_HOST"] || "127.0.0.1",
       "username" => ENV["POSTGRES_USER"] || "",
       "password" => ENV["POSTGRES_PASSWORD"] || "",
       "database" => ENV["POSTGRES_DATABASE"] || "flipper_test",
@@ -58,6 +66,11 @@ RSpec.describe Flipper::Adapters::ActiveRecord do
             ActiveRecord::Tasks::DatabaseTasks.purge(config)
             CreateFlipperTables.migrate(:up)
           end
+
+          # Rails main caches columns per model, so drop columns cached
+          # from the previous database's adapter.
+          Flipper::Adapters::ActiveRecord::Feature.reset_column_information
+          Flipper::Adapters::ActiveRecord::Gate.reset_column_information
         end
 
         after(:all) do
@@ -65,6 +78,27 @@ RSpec.describe Flipper::Adapters::ActiveRecord do
         end
 
         it_should_behave_like 'a flipper adapter'
+        it_should_behave_like 'an adapter that stores its sync version'
+        it_should_behave_like 'an adapter that protects its sync version key'
+
+        it "does not let another process sync older flags over newer ones" do
+          remote = lambda do |enabled, number|
+            adapter = Flipper::Adapters::Memory.new
+            Flipper.new(adapter).enable(:search) if enabled
+            adapter.sync_version = Flipper::SyncVersion.new("scope", number)
+            adapter
+          end
+
+          # Each process has its own adapter instance over the same tables.
+          process_a = described_class.new
+          process_b = described_class.new
+
+          Flipper::Adapters::Sync::Synchronizer.new(process_a, remote.call(true, 10)).call
+          Flipper::Adapters::Sync::Synchronizer.new(process_b, remote.call(false, 8)).call
+
+          expect(Flipper.new(described_class.new).enabled?(:search)).to be(true)
+          expect(described_class.new.sync_version.number).to eq(10)
+        end
 
         it "should load actor ids fine" do
           flipper.enable_percentage_of_time(:foo, 1)
@@ -357,6 +391,41 @@ RSpec.describe Flipper::Adapters::ActiveRecord do
         end
       end
 
+      context "with only prefixed tables created" do
+        subject { described_class.new(table_prefix: "prefixed_") }
+
+        before(:all) do
+          skip_on_error(ActiveRecord::ConnectionNotEstablished, "#{config['adapter']} not available") do
+            silence do
+              ActiveRecord::Tasks::DatabaseTasks.create(config)
+            end
+          end
+
+          Flipper.configuration = nil
+        end
+
+        before(:each) do
+          silence do
+            ActiveRecord::Tasks::DatabaseTasks.purge(config)
+            CreateFlipperTables.migrate(:up)
+            ActiveRecord::Base.connection.rename_table(:flipper_features, :prefixed_flipper_features)
+            ActiveRecord::Base.connection.rename_table(:flipper_gates, :prefixed_flipper_gates)
+          end
+
+          # Drop Feature/Gate columns cached by other specs so this fails if
+          # the prefixed models still read the unprefixed tables.
+          Flipper::Adapters::ActiveRecord::Feature.reset_column_information
+          Flipper::Adapters::ActiveRecord::Gate.reset_column_information
+        end
+
+        after(:all) do
+          silence { ActiveRecord::Tasks::DatabaseTasks.drop(config) } unless $skip
+        end
+
+        it_should_behave_like 'a flipper adapter'
+        it_should_behave_like 'an adapter that stores its sync version'
+      end
+
       context "without tables created" do
         before(:all) do
           skip_on_error(ActiveRecord::ConnectionNotEstablished, "#{config['adapter']} not available") do
@@ -393,6 +462,37 @@ RSpec.describe Flipper::Adapters::ActiveRecord do
         end
       end
     end
+  end
+
+  it "builds before anything else has loaded ActiveRecord::Base" do
+    script = <<~RUBY
+      require "active_record"
+      require "flipper/adapters/active_record"
+      abort "requiring the adapter loaded ActiveRecord::Base" unless ActiveRecord.autoload?(:Base)
+
+      Flipper::Adapters::ActiveRecord.new
+    RUBY
+
+    _, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script, chdir: FlipperRoot.to_s)
+
+    expect(status).to be_success, stderr
+  end
+
+  it "builds prefixed models when ActiveRecord::Base has a record validator" do
+    script = <<~RUBY
+      require "active_record"
+      class AlwaysValid < ActiveModel::Validator
+        def validate(record); end
+      end
+      ActiveSupport.on_load(:active_record) { validates_with AlwaysValid }
+      require "flipper/adapters/active_record"
+
+      Flipper::Adapters::ActiveRecord.new(table_prefix: "prefixed_")
+    RUBY
+
+    _, stderr, status = Open3.capture3(RbConfig.ruby, "-Ilib", "-e", script, chdir: FlipperRoot.to_s)
+
+    expect(status).to be_success, stderr
   end
 
   def active_connections?

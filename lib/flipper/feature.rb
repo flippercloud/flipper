@@ -9,6 +9,22 @@ module Flipper
     # Private: The name of feature instrumentation events.
     InstrumentationName = "feature_operation.#{InstrumentationNamespace}".freeze
 
+    # Private: Gates hold no state, so every feature shares the same instances
+    # instead of allocating six per feature (adapters build throwaway features
+    # on every get_all).
+    GATES_HASH = {
+      boolean: Gates::Boolean.new,
+      expression: Gates::Expression.new,
+      actor: Gates::Actor.new,
+      percentage_of_actors: Gates::PercentageOfActors.new,
+      percentage_of_time: Gates::PercentageOfTime.new,
+      group: Gates::Group.new,
+    }.freeze
+    private_constant :GATES_HASH
+
+    GATES = GATES_HASH.values.freeze
+    private_constant :GATES
+
     # Public: The name of the feature.
     attr_reader :name
 
@@ -20,6 +36,15 @@ module Flipper
 
     # Private: What is being used to instrument all the things.
     attr_reader :instrumenter
+
+    # Internal: Resolves group names for the instance that owns this feature.
+    attr_reader :group_resolver
+
+    # Internal: Resolves features referenced by expressions.
+    attr_reader :feature_resolver
+
+    # Internal: Identity used to isolate circular expression tracking.
+    attr_reader :instance_key
 
     # Internal: Initializes a new feature instance.
     #
@@ -34,6 +59,9 @@ module Flipper
       @key = name.to_s
       @instrumenter = options.fetch(:instrumenter, Instrumenters::Noop)
       @adapter = adapter
+      @group_resolver = options.fetch(:group_resolver, Flipper)
+      @feature_resolver = options.fetch(:feature_resolver, Flipper)
+      @instance_key = options[:instance_key]
     end
 
     # Public: Enable this feature for something.
@@ -47,11 +75,13 @@ module Flipper
     #
     # Returns the result of Adapter#disable.
     def disable(thing = false)
+      ensure_not_reserved!
       instrument(:disable) do |payload|
+        gate = gate_for(thing)
+        wrapped_thing = wrap_for(gate, thing)
+
         adapter.add self
 
-        gate = gate_for(thing)
-        wrapped_thing = gate.wrap(thing)
         payload[:gate_name] = gate.name
         payload[:thing] = wrapped_thing
 
@@ -59,11 +89,15 @@ module Flipper
       end
     end
 
-    # Public: Adds this feature.
+    # Public: Adds this feature. Adding on purpose is allowed in strict mode;
+    # enable and disable still raise there for a feature that doesn't exist.
     #
     # Returns the result of Adapter#add.
     def add
-      instrument(:add) { adapter.add(self) }
+      ensure_not_reserved!
+      instrument(:add) do
+        Adapters::Strict.adding(key) { adapter.add(self) }
+      end
     end
 
     # Public: Does this feature exist in the adapter.
@@ -84,6 +118,7 @@ module Flipper
     #
     # Returns the result of Adapter#clear.
     def clear
+      ensure_not_reserved!
       instrument(:clear) { adapter.clear(self) }
     end
 
@@ -98,7 +133,8 @@ module Flipper
         context = FeatureCheckContext.new(
           feature_name: @name,
           values: gate_values,
-          actors: actors
+          actors: actors,
+          feature: self
         )
 
         if open_gate = gates.detect { |gate| gate.open?(context) }
@@ -157,7 +193,7 @@ module Flipper
     #
     # Returns result of enable.
     def enable_group(group)
-      enable Types::Group.wrap(group)
+      enable Types::Group.wrap(group, @group_resolver)
     end
 
     # Public: Enables a feature a percentage of time.
@@ -231,7 +267,7 @@ module Flipper
     #
     # Returns result of disable.
     def disable_group(group)
-      disable Types::Group.wrap(group)
+      disable Types::Group.wrap(group, @group_resolver)
     end
 
     # Public: Disables a feature a percentage of time.
@@ -295,7 +331,7 @@ module Flipper
     #
     # Returns Set of Flipper::Types::Group instances.
     def enabled_groups
-      groups_value.map { |name| Flipper.group(name) }.to_set
+      groups_value.map { |name| @group_resolver.group(name) }.to_set
     end
     alias_method :groups, :enabled_groups
 
@@ -303,7 +339,7 @@ module Flipper
     #
     # Returns Set of Flipper::Types::Group instances.
     def disabled_groups
-      Flipper.groups - enabled_groups
+      @group_resolver.groups - enabled_groups
     end
 
     def expression
@@ -406,18 +442,11 @@ module Flipper
     #
     # Returns an array of gates
     def gates
-      @gates ||= gates_hash.values.freeze
+      GATES
     end
 
     def gates_hash
-      @gates_hash ||= {
-        boolean: Gates::Boolean.new,
-        expression: Gates::Expression.new,
-        actor: Gates::Actor.new,
-        percentage_of_actors: Gates::PercentageOfActors.new,
-        percentage_of_time: Gates::PercentageOfTime.new,
-        group: Gates::Group.new,
-      }.freeze
+      GATES_HASH
     end
 
     # Public: Find a gate by name.
@@ -439,6 +468,12 @@ module Flipper
 
     private
 
+    # Private: Groups resolve through the instance that owns this feature, so
+    # a named instance's groups are found in its own registry.
+    def wrap_for(gate, thing)
+      gate.name == :group ? Types::Group.wrap(thing, @group_resolver) : gate.wrap(thing)
+    end
+
     # Internal: Mirrors a trusted remote expression during adapter sync,
     # including legacy expressions that predate empty-group validation.
     #
@@ -448,9 +483,10 @@ module Flipper
     end
 
     def enable_thing(thing, validate_expression:)
+      ensure_not_reserved!
       instrument(:enable) do |payload|
         gate = gate_for(thing)
-        wrapped_thing = gate.wrap(thing)
+        wrapped_thing = wrap_for(gate, thing)
         validate_expression!(wrapped_thing) if validate_expression
 
         adapter.add self
@@ -500,11 +536,19 @@ module Flipper
       wrapped.empty? ? nil : wrapped
     end
 
+    # Private: Raises for names reserved for Flipper's own data.
+    def ensure_not_reserved!
+      raise ReservedKeyError.new(key) if Flipper.reserved_key?(key)
+    end
+
     # Private: Instrument a feature operation.
     def instrument(operation, initial_payload = {})
       @instrumenter.instrument(InstrumentationName, initial_payload) do |payload|
         payload[:feature] = self
         payload[:feature_name] = name
+        # Named instances say which instance the event came from; the
+        # default instance's payload is unchanged.
+        payload[:instance] = @instance_key if @instance_key
         payload[:operation] = operation
         payload[:result] = yield(payload) if block_given?
       end

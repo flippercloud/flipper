@@ -1,10 +1,40 @@
 name: CI
-on: [push]
+# PRs run once through pull_request, including PRs from forks, whose pushes
+# never reach this repo. Pushes only run for main, so a branch with a PR
+# doesn't run twice.
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 jobs:
+  rack-2-minimum:
+    name: Test flipper-api on Rack 2.0.9.4
+    # ruby/setup-ruby has no Ruby < 3.2 for ubuntu-26.04, which ubuntu-latest now points to
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v7
+      - name: Set up Ruby 2.6
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '2.6'
+      - name: Install focused dependencies
+        run: |
+          gem install concurrent-ruby --version '< 2' --no-document
+          gem install minitest --version '5.15.0' --no-document
+          gem install rack --version '2.0.9.4' --no-document
+      - name: Run Rack 2.0.9.4 compatibility test
+        run: |
+          ruby -Ilib spec/flipper/api/rack_2_compatibility_test.rb
+          ruby -Ilib spec/flipper/api/mutation_transport_compatibility_test.rb
+
   test:
     name: Test on ruby ${{ matrix.ruby }} and rails ${{ matrix.rails }}
-    runs-on: ubuntu-latest
+    # ubuntu-26.04 (ubuntu-latest) has no Ruby < 3.2 in ruby/setup-ruby and no
+    # preinstalled MySQL, which the "Set up MySQL" step starts
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     # rails main is an early-warning canary; failures don't block the build
     continue-on-error: ${{ matrix.rails == 'main' }}
@@ -77,10 +107,24 @@ jobs:
           - ruby: "3.3"
             rails: "6.1.0"
         include:
+          - ruby: "3.2"
+            rails: "8.1.0"
+          - ruby: "3.3"
+            rails: "8.1.0"
+          - ruby: "3.4"
+            rails: "7.2.0"
+          - ruby: "3.4"
+            rails: "8.0.0"
+          - ruby: "3.4"
+            rails: "8.1.0"
+          - ruby: "4.0"
+            rails: "8.0.0"
+          - ruby: "4.0"
+            rails: "8.1.0"
           - ruby: "3.3"
             rails: "main"
     env:
-      SQLITE3_VERSION: ${{ (matrix.rails == '8.0.0' || matrix.rails == 'main') && '2.1.0' || '1.4.1' }}
+      SQLITE3_VERSION: ${{ (matrix.rails == '8.0.0' || matrix.rails == '8.1.0' || matrix.rails == 'main') && '2.1.0' || '1.4.1' }}
       REDIS_URL: redis://localhost:6379/0
       CI: true
       RAILS_VERSION: ${{ matrix.rails }}

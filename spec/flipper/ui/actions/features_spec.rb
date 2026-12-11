@@ -28,6 +28,14 @@ RSpec.describe Flipper::UI::Actions::Features do
       end
     end
 
+    it "renders when Ruby's default external encoding is US-ASCII (LANG=C)" do
+      flipper[:search].enable
+      with_default_external(Encoding::US_ASCII) { get '/features' }
+
+      expect(last_response.status).to be(200)
+      expect(last_response.body).to include('search')
+    end
+
     it "escapes keys that are junky" do
       flipper.add("../../../../blah")
       flipper.add("this that")
@@ -177,6 +185,15 @@ RSpec.describe Flipper::UI::Actions::Features do
         expect(last_response.headers['location']).to eq('/features/notifications_next')
       end
 
+      context 'with a strict adapter' do
+        let(:flipper) { build_flipper(Flipper::Adapters::Strict.new(build_memory_adapter, :raise)) }
+
+        it 'adds feature' do
+          expect(last_response.status).to be(302)
+          expect(flipper.features.map(&:key)).to include('notifications_next')
+        end
+      end
+
       context 'feature name has whitespace at beginning and end' do
         let(:feature_name) { '  notifications_next   ' }
 
@@ -225,7 +242,7 @@ RSpec.describe Flipper::UI::Actions::Features do
       end
 
       context 'feature name contains accented and invisible characters' do
-        let(:feature_name) { "f\u200Be\u00E1\u2060ture" }
+        let(:feature_name) { "f\u3164e\u115F\u00E1\u1160t\uFFA0u\u2800r\u17B4e" }
 
         it 'adds feature with invisible characters removed and accent kept' do
           expect(flipper.features.map(&:key)).to include("fe\u00E1ture")
@@ -251,8 +268,21 @@ RSpec.describe Flipper::UI::Actions::Features do
           end
         end
 
+        context 'reserved feature name' do
+          let(:feature_name) { '__flipper_thing' }
+
+          it 'does not add feature' do
+            expect(flipper.features.map(&:key)).to eq([])
+          end
+
+          it 'redirects back with an error' do
+            expect(last_response.status).to be(302)
+            expect(last_response.headers['location']).to eq('/features/new?error=%22__flipper_thing%22+is+reserved+for+Flipper%27s+internal+use.')
+          end
+        end
+
         context 'feature name that normalizes to empty' do
-          let(:feature_name) { "\u200B\u2060" }
+          let(:feature_name) { "\u3164\u115F\u1160\uFFA0\u2800\u17B4" }
 
           it 'does not add feature' do
             expect(flipper.features.map(&:key)).to eq([])
@@ -294,5 +324,13 @@ RSpec.describe Flipper::UI::Actions::Features do
         expect(last_response.body).to include('Feature creation is disabled.')
       end
     end
+  end
+
+  def with_default_external(encoding)
+    original = Encoding.default_external
+    Encoding.default_external = encoding
+    yield
+  ensure
+    Encoding.default_external = original
   end
 end

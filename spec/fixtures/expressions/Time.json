@@ -1,0 +1,83 @@
+{
+  "valid": [
+    {
+      "expression": { "Number": { "Time": ["2021-01-01T00:00:00Z"] } },
+      "result": { "enum": [1609459200.0] }
+    },
+    {
+      "expression": { "Number": { "Time": "2021-01-01T00:00:00-05:00" } },
+      "result": { "enum": [1609477200.0] }
+    },
+    {
+      "expression": { "Number": { "Time": { "Property": "created_at" } } },
+      "context": { "properties": { "created_at": "2021-01-01T00:00:00Z" } },
+      "result": { "enum": [1609459200.0] }
+    },
+    {
+      "expression": { "Number": { "Time": "2026-11-01T09:30:00" } },
+      "result": { "enum": [1793525400.0] }
+    },
+    {
+      "expression": { "Number": { "Time": { "Property": "created_at" } } },
+      "context": { "properties": { "created_at": "2026-11-01T09:30" } },
+      "result": { "enum": [1793525400.0] }
+    },
+    {
+      "expression": { "Number": { "Time": { "Property": "created_at" } } },
+      "context": { "properties": { "created_at": "2026-11-01" } },
+      "result": { "enum": [1793491200.0] }
+    },
+    {
+      "expression": { "Number": { "Time": { "Property": "created_at" } } },
+      "context": { "properties": { "created_at": 1793525400 } },
+      "result": { "enum": [1793525400.0] }
+    },
+    {
+      "expression": { "LessThan": [{ "Time": { "Property": "created_at" } }, { "Time": "2026-11-01T12:00:00Z" }] },
+      "context": { "properties": { "created_at": "2026-11-01T09:30:00 America/Chicago" } },
+      "result": { "enum": [false] }
+    },
+    {
+      "expression": { "LessThan": [{ "Time": { "Property": "created_at" } }, { "Time": "2026-11-01T12:00:00Z" }] },
+      "context": { "properties": { "created_at": "2026-11-01T09:30:00+24:01" } },
+      "result": { "enum": [false] }
+    },
+    {
+      "expression": { "LessThan": [{ "Time": { "Property": "created_at" } }, { "Time": "2026-11-01T12:00:00Z" }] },
+      "context": { "properties": { "created_at": "2026-11-01T09:30:00+05:99" } },
+      "result": { "enum": [false] }
+    },
+    {
+      "expression": { "GreaterThan": [{ "Time": { "Property": "created_at" } }, { "Time": "2026-11-01T12:00:00Z" }] },
+      "context": { "properties": { "created_at": "not a time" } },
+      "result": { "enum": [false] }
+    },
+    {
+      "expression": { "NotEqual": [{ "Time": { "Property": "created_at" } }, { "Time": "2026-11-01T09:30:00Z" }] },
+      "context": { "properties": { "created_at": "not a time" } },
+      "result": { "enum": [false] }
+    },
+    {
+      "expression": { "NotEqual": [{ "Time": { "Property": "created_at" } }, { "Time": "2026-11-01T09:30:00Z" }] },
+      "context": { "properties": {} },
+      "result": { "enum": [false] }
+    },
+    {
+      "expression": { "Equal": [{ "Time": { "Property": "created_at" } }, { "Time": { "Property": "updated_at" } }] },
+      "context": { "properties": { "created_at": "not a time", "updated_at": "not a time" } },
+      "result": { "enum": [false] }
+    },
+    {
+      "expression": { "LessThan": [{ "Number": { "Time": { "Property": "created_at" } } }, 1793525400] },
+      "context": { "properties": { "created_at": "not a time" } },
+      "result": { "enum": [false] }
+    }
+  ],
+  "invalid": [
+    { "Time": "2021-01-01" },
+    { "Time": "January 1, 2021 10:00" },
+    { "Time": null },
+    { "Time": false },
+    { "Time": [{ "Property": "created_at" }, { "Property": "updated_at" }] }
+  ]
+}

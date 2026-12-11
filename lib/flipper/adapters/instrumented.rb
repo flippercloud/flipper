@@ -10,6 +10,9 @@ module Flipper
       # Private: The name of instrumentation events.
       InstrumentationName = "adapter_operation.#{InstrumentationNamespace}".freeze
 
+      # Public: The wrapped adapter.
+      attr_reader :adapter
+
       # Private: What is used to instrument all the things.
       attr_reader :instrumenter
 
@@ -23,6 +26,11 @@ module Flipper
       def initialize(adapter, options = {})
         @adapter = adapter
         @instrumenter = options.fetch(:instrumenter, Instrumenters::Noop)
+      end
+
+      # Public
+      def read_only?
+        @adapter.read_only?
       end
 
       # Public
@@ -139,6 +147,29 @@ module Flipper
 
         @instrumenter.instrument(InstrumentationName, default_payload) do |payload|
           payload[:result] = @adapter.disable(feature, gate, thing)
+        end
+      end
+
+      def sync_version
+        default_payload = {
+          operation: :sync_version,
+          adapter_name: @adapter.name,
+        }
+
+        @instrumenter.instrument(InstrumentationName, default_payload) do |payload|
+          payload[:result] = @adapter.sync_version
+        end
+      end
+
+      def sync_version=(version)
+        default_payload = {
+          operation: :set_sync_version,
+          adapter_name: @adapter.name,
+          version: version,
+        }
+
+        @instrumenter.instrument(InstrumentationName, default_payload) do |payload|
+          payload[:result] = @adapter.sync_version = version
         end
       end
 

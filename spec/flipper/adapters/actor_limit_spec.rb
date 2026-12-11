@@ -1,6 +1,10 @@
 require "flipper/adapters/actor_limit"
 
 RSpec.describe Flipper::Adapters::ActorLimit do
+  it_should_behave_like 'an adapter that stores its sync version' do
+    subject { Flipper::Adapters::ActorLimit.new(Flipper::Adapters::Memory.new, 5) }
+  end
+
   it_should_behave_like 'a flipper adapter' do
     let(:limit) { 5 }
     let(:adapter) { Flipper::Adapters::ActorLimit.new(Flipper::Adapters::Memory.new, limit) }
@@ -14,6 +18,16 @@ RSpec.describe Flipper::Adapters::ActorLimit do
         expect {
           feature.enable Flipper::Actor.new("User;6")
         }.to raise_error(Flipper::Adapters::ActorLimit::LimitExceeded)
+      end
+
+      it "allows enabling an existing actor when the limit is reached" do
+        5.times { |i| feature.enable Flipper::Actor.new("User;#{i}") }
+
+        expect {
+          feature.enable Flipper::Actor.new("User;0")
+        }.not_to raise_error
+        expect(feature.actors_value.size).to eq(5)
+        expect(feature.enabled?(Flipper::Actor.new("User;0"))).to be(true)
       end
 
       it "allows exceeding limit when in sync mode" do

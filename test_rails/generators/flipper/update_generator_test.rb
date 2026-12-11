@@ -1,4 +1,5 @@
 require "helper"
+require "generators/flipper/active_record_generator"
 require "generators/flipper/update_generator"
 
 class UpdateGeneratorTest < Rails::Generators::TestCase
@@ -12,7 +13,7 @@ class UpdateGeneratorTest < Rails::Generators::TestCase
   end
 
   teardown do
-    ActiveRecord::Base.connection.close
+    ActiveRecord::Base.remove_connection
   end
 
   test "generates migrations" do
@@ -95,7 +96,7 @@ class UpdateGeneratorTest < Rails::Generators::TestCase
     assert_migration "db/migrate/change_cross_product_flipper_gates_value_to_text.rb" do |migration|
       assert_match(/class ChangeCrossProductFlipperGatesValueToText/, migration)
       assert_match(/column_exists\? :cross_product_flipper_gates/, migration)
-      assert_match(/connection.indexes\(:cross_product_flipper_gates\)/, migration)
+      assert_match(/indexes\(:cross_product_flipper_gates\)/, migration)
       assert_match(/remove_index :cross_product_flipper_gates, name: gate_index.name/, migration)
       assert_match(/change_column :cross_product_flipper_gates/, migration)
       assert_match(/name: :index_cross_product_flipper_gates_on_keys/, migration)
@@ -110,6 +111,54 @@ class UpdateGeneratorTest < Rails::Generators::TestCase
 
     silence { ChangeCrossProductFlipperGatesValueToText.migrate(:up) }
     assert ActiveRecord::Base.connection.column_exists?(:cross_product_flipper_gates, :value, :text)
+  end
+
+  test "generates runnable migrations with a table prefix without a trailing underscore" do
+    run_generator ["--table-prefix=cross_app"]
+    assert_migration "db/migrate/create_cross_appflipper_tables.rb", /class CreateCrossAppflipperTables /
+    assert_migration "db/migrate/change_cross_appflipper_gates_value_to_text.rb", /class ChangeCrossAppflipperGatesValueToText /
+
+    silence { run_migration_file(migration_file_name("db/migrate/create_cross_appflipper_tables.rb"), :up) }
+    assert ActiveRecord::Base.connection.table_exists?(:cross_appflipper_features)
+    assert ActiveRecord::Base.connection.column_exists?(:cross_appflipper_gates, :value, :string)
+
+    silence { run_migration_file(migration_file_name("db/migrate/change_cross_appflipper_gates_value_to_text.rb"), :up) }
+    assert ActiveRecord::Base.connection.column_exists?(:cross_appflipper_gates, :value, :text)
+  ensure
+    Object.send(:remove_const, :CreateCrossAppflipperTables) if defined?(::CreateCrossAppflipperTables)
+    Object.send(:remove_const, :ChangeCrossAppflipperGatesValueToText) if defined?(::ChangeCrossAppflipperGatesValueToText)
+  end
+
+  test "runs migrations with a global table_name_prefix and table_name_suffix" do
+    original_prefix = ActiveRecord::Base.table_name_prefix
+    original_suffix = ActiveRecord::Base.table_name_suffix
+    ActiveRecord::Base.table_name_prefix = "app_"
+    ActiveRecord::Base.table_name_suffix = "_v1"
+
+    run_generator
+    require_migrations
+
+    silence { CreateFlipperTables.migrate(:up) }
+    assert ActiveRecord::Base.connection.column_exists?(:app_flipper_gates_v1, :value, :string)
+
+    silence { ChangeFlipperGatesValueToText.migrate(:up) }
+    assert ActiveRecord::Base.connection.column_exists?(:app_flipper_gates_v1, :value, :text)
+    assert ActiveRecord::Base.connection.index_exists?(:app_flipper_gates_v1, [:feature_key, :key, :value], unique: true)
+
+    assert_nothing_raised do
+      silence { ChangeFlipperGatesValueToText.migrate(:up) }
+    end
+  ensure
+    ActiveRecord::Base.table_name_prefix = original_prefix
+    ActiveRecord::Base.table_name_suffix = original_suffix
+  end
+
+  test "rejects a table prefix that cannot name a migration" do
+    ["CrossApp_", "cross-app_"].each do |prefix|
+      error = assert_raises(Thor::Error) { run_generator ["--table-prefix=#{prefix}"], debug: true }
+      assert_match(/lowercase letters, numbers and underscores/, error.message)
+      assert_empty Dir.glob(File.join(destination_root, "db/migrate/*.rb"))
+    end
   end
 
   def require_migrations

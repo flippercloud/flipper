@@ -1,3 +1,5 @@
+require 'flipper/adapters/read_only'
+
 RSpec.describe Flipper::UI::Actions::Feature do
   let(:token) do
     if Rack::Protection::AuthenticityToken.respond_to?(:random_token)
@@ -125,6 +127,19 @@ RSpec.describe Flipper::UI::Actions::Feature do
       end
     end
 
+    context "when a read only adapter is wrapped by another adapter" do
+      let(:flipper) do
+        read_only = Flipper::Adapters::ReadOnly.new(build_memory_adapter)
+        build_flipper(Flipper::Adapters::ActorLimit.new(read_only))
+      end
+
+      it 'renders template with no buttons or ways to modify a feature' do
+        get '/features/search'
+        expect(last_response.status).to be(200)
+        expect(last_response.body).not_to include("Fully Enable")
+      end
+    end
+
     context "when disable_fully_enable is true" do
       before { Flipper::UI.configuration.disable_fully_enable = true }
       after { Flipper::UI.configuration.disable_fully_enable = nil }
@@ -193,6 +208,25 @@ RSpec.describe Flipper::UI::Actions::Feature do
         get '/features/search'
         expect(last_response.body).not_to include('javascript:alert')
       end
+    end
+  end
+
+  describe 'GET /features/:feature with an expression' do
+    it 'shows the expression, escaped' do
+      flipper[:search].enable_expression Flipper.property(:plan).eq("<b>basic</b>")
+
+      get '/features/search'
+
+      expect(last_response.status).to be(200)
+      expect(last_response.body).to include('Enabled for an expression')
+      expect(last_response.body).to include('&lt;b&gt;basic&lt;/b&gt;')
+      expect(last_response.body).not_to include('<b>basic</b>')
+    end
+
+    it 'leaves the section out when there is no expression' do
+      get '/features/search'
+
+      expect(last_response.body).not_to include('Enabled for an expression')
     end
   end
 

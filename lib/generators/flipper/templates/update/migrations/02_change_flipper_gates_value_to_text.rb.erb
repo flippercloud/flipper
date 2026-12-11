@@ -1,15 +1,15 @@
 # frozen_string_literal: true
 
 <%
-migration_class = migration_class_name('ChangeFlipperGatesValueToText')
+migration_class = migration_class_name
 gate_table = gate_table_name
 gate_index = gate_index_name
 %>class <%= migration_class %> < ActiveRecord::Migration<%= migration_version %>
   def up
     # Ensure this incremental update migration is idempotent
-    return unless connection.column_exists? <%= gate_table.inspect %>, :value, :string
+    return unless column_exists? <%= gate_table.inspect %>, :value, :string
 
-    gate_index = connection.indexes(<%= gate_table.inspect %>).find do |index|
+    gate_index = indexes(<%= gate_table.inspect %>).find do |index|
       index.columns == %w[feature_key key value]
     end
     remove_index <%= gate_table.inspect %>, name: gate_index.name if gate_index

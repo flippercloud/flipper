@@ -40,15 +40,35 @@ module Flipper
       app
     end
 
-    # Private: Configure Flipper to use Cloud by default
-    def self.set_default
+    # Private: Configure Flipper to use Cloud by default. Reads are served
+    # from one Memory adapter that every thread in the process shares, unless
+    # FLIPPER_CLOUD_MEMORY_READS is false, which reads the local adapter.
+    #
+    # options - A block that returns more options for each new instance.
+    def self.set_default(&options)
       if ENV["FLIPPER_CLOUD_TOKEN"]
         Flipper.configure do |config|
+          # Built on first use so FLIPPER_CLOUD_MEMORY_READS can be set after
+          # this runs (for example, in a Rails initializer).
+          memory = nil
+          memory_lock = Mutex.new
           config.default do
-            self.new(local_adapter: config.adapter)
+            adapter_options = if memory_reads?
+              memory_lock.synchronize { memory ||= Flipper::Cloud::SharedMemory.new }
+              { memory: memory, adapter_builder: config }
+            else
+              { local_adapter: config.adapter }
+            end
+            self.new((options ? options.call : {}).merge(adapter_options))
           end
         end
       end
+    end
+
+    # Private: Returns false when FLIPPER_CLOUD_MEMORY_READS turns reading
+    # from memory off (default: true).
+    def self.memory_reads?
+      Flipper::Typecast.to_boolean(ENV.fetch("FLIPPER_CLOUD_MEMORY_READS", "true"))
     end
   end
 end

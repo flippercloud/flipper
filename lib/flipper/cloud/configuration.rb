@@ -5,6 +5,8 @@ require "flipper/adapters/poll"
 require "flipper/poller"
 require "flipper/adapters/dual_write"
 require "flipper/adapters/sync/synchronizer"
+require "flipper/cloud/memory_adapter"
+require "flipper/cloud/shared_memory"
 require "flipper/cloud/url_validator"
 require "flipper/cloud/telemetry"
 require "flipper/cloud/telemetry/instrumenter"
@@ -20,6 +22,13 @@ module Flipper
       ].freeze
 
       DEFAULT_URL = "https://www.flippercloud.io/adapter".freeze
+
+      # Seconds between polls when syncing by poll.
+      DEFAULT_POLL_SYNC_INTERVAL = 10
+
+      # Seconds between polls when syncing by webhook. Webhooks keep the local
+      # adapter current; this slow poll only catches missed webhooks.
+      DEFAULT_WEBHOOK_SYNC_INTERVAL = 300
 
       # Public: The token corresponding to an environment on flippercloud.io.
       attr_accessor :token
@@ -54,18 +63,19 @@ module Flipper
       #  configuration.instrumenter = ActiveSupport::Notifications
       attr_accessor :instrumenter
 
-      # Public: Local adapter that all reads should go to in order to ensure
-      # latency is low and resiliency is high. This adapter is automatically
-      # kept in sync with cloud.
+      # Public: Local adapter that is automatically kept in sync with cloud.
+      # Reads go to it to keep latency low and resiliency high. When Cloud is
+      # Flipper's default (Flipper::Cloud.set_default or the Rails engine),
+      # reads go to a Memory adapter in front of it instead.
       #
       #  # for example, to use active record you could do:
       #  configuration = Flipper::Cloud::Configuration.new
       #  configuration.local_adapter = Flipper::Adapters::ActiveRecord.new
       attr_accessor :local_adapter
 
-      # Public: The Integer or Float number of seconds between attempts to bring
-      # the local in sync with cloud (default: 10).
-      attr_accessor :sync_interval
+      # Public: Sets the Integer or Float number of seconds between attempts to
+      # bring the local in sync with cloud.
+      attr_writer :sync_interval
 
       # Public: The secret used to verify if syncs in the middleware should
       # occur or not.
@@ -111,18 +121,47 @@ module Flipper
         end
       end
 
+      # Public: The Integer or Float number of seconds between attempts to bring
+      # the local in sync with cloud (default: 10 when syncing by poll, 300
+      # when syncing by webhook).
+      def sync_interval
+        @sync_interval || (sync_method == :webhook ? DEFAULT_WEBHOOK_SYNC_INTERVAL : DEFAULT_POLL_SYNC_INTERVAL)
+      end
+
       # Public: Force a sync.
       def sync(cache_bust: false)
-        Flipper::Adapters::Sync::Synchronizer.new(local_adapter, http_adapter, {
-          instrumenter: instrumenter,
-          cache_bust: cache_bust,
-        }).call
+        remote = http_adapter
+        # Fetch once for the poller, the local adapter and memory.
+        snapshot = Flipper::Adapters::Memory.new(remote.get_all(cache_bust: cache_bust))
+        snapshot.sync_version = remote.sync_version
+        # Update the poller too, so threads that haven't read since its last
+        # poll don't sync its older flags over these. A local adapter without
+        # a sync version couldn't refuse them.
+        poller.adapter.import(snapshot)
+
+        if @memory
+          # Tracked like a poll's sync, so one that fails partway is synced again.
+          @memory.sync(snapshot.sync_version) { sync_memory(snapshot) }
+        else
+          synchronize(snapshot)
+        end
+        nil
       end
 
       # Public: The method that will be used to synchronize local adapter with
-      # cloud. (default: :poll, will be :webhook if sync_secret is set).
+      # cloud. (default: :poll, will be :webhook if sync_secret is non-empty).
       def sync_method
-        sync_secret ? :webhook : :poll
+        if !sync_secret || sync_secret.empty?
+          :poll
+        else
+          :webhook
+        end
+      end
+
+      # Internal: Returns true when reads are served from the Memory adapter
+      # that every thread in the process shares.
+      def memory_reads?
+        !@memory.nil?
       end
 
       # Internal: The http client used by the http adapter. Exposed so we can
@@ -145,15 +184,65 @@ module Flipper
         @url = UrlValidator.validate(value)
       end
 
+      # Internal: Immutable identity for registries shared by Cloud endpoints.
+      def endpoint_key
+        [url.dup.freeze, token.dup.freeze].freeze
+      end
+
       private
 
       def app_adapter
-        read_adapter = sync_method == :webhook ? local_adapter : poll_adapter
-        Flipper::Adapters::DualWrite.new(read_adapter, http_adapter)
+        Flipper::Adapters::DualWrite.new(poll_adapter, http_adapter)
+      end
+
+      def synchronize(remote)
+        Flipper::Adapters::Sync::Synchronizer.new(local_adapter, remote, instrumenter: instrumenter).call
+      end
+
+      # Syncs the local adapter, where the version check uses the version other
+      # processes share, then memory. Memory is updated even if the local
+      # adapter fails, and the next sync writes the local adapter again.
+      def sync_memory(snapshot)
+        synchronize(snapshot)
+      ensure
+        import_memory(snapshot)
+      end
+
+      # The sync skips a snapshot older than the local adapter, which another
+      # process synced, so memory takes the stored flags instead. It reads the
+      # storage itself, because a use adapter such as a cache can be behind.
+      def import_memory(snapshot)
+        if snapshot.sync_version&.older_than?(@store.sync_version)
+          @memory.import(@store, recopy: true)
+        else
+          @memory.import(snapshot)
+        end
+      rescue StandardError
+        @memory.import(snapshot)
+      end
+
+      # Builds the adapter Flipper.configure would, with memory in front of its
+      # storage for reads. Syncs go to the storage, and the adapters added with
+      # use wrap both.
+      def memory_adapter
+        fill_memory
+        # In webhook mode, other processes pick up a webhook's sync from the
+        # local adapter.
+        refresh_interval = DEFAULT_POLL_SYNC_INTERVAL if sync_method == :webhook
+        @adapter_builder.wrap(MemoryAdapter.new(@store, @memory, refresh_interval: refresh_interval))
+      end
+
+      # Memory starts empty in each process. Fill it from the local adapter
+      # until it has flags, so a Cloud outage at boot still has flags to read.
+      def fill_memory
+        return unless @memory.sync_version.nil? && @memory.features.empty?
+        @memory.import(@store, recopy: true)
+      rescue StandardError
+        # The local adapter is down. Poll fills memory from Cloud instead.
       end
 
       def poller
-        Flipper::Poller.get(@url + @token, {
+        Flipper::Poller.get(endpoint_key, {
           interval: sync_interval,
           remote_adapter: http_adapter,
           instrumenter: instrumenter,
@@ -161,7 +250,37 @@ module Flipper
       end
 
       def poll_adapter
-        Flipper::Adapters::Poll.new(poller, local_adapter)
+        poller = poller()
+        return Flipper::Adapters::Poll.new(poller, local_adapter) unless @memory
+
+        Flipper::Adapters::Poll.new(poller, memory_adapter, synchronizer: -> {
+          sync_poll(poller.adapter, poller.synced_at)
+        })
+      end
+
+      # Every thread's Poll calls this after each poll. Threads don't wait on
+      # each other, so ones that read while a new version syncs sync it too.
+      # Once the version is synced, one thread per poll checks whether another
+      # process stored a different one, so the rest don't query the local
+      # adapter. A check that fails gives the poll back to the next thread.
+      def sync_poll(polled, polled_at)
+        version = polled.sync_version
+        claimed = false
+        if @memory.synced?(version)
+          claimed = @memory.claim_store_check(polled_at)
+          return unless claimed
+          return if @store.sync_version == version
+        end
+
+        # Copied only when syncing, since most reads find the poll synced. A
+        # forced sync may have replaced the poll since the check above.
+        snapshot = polled.snapshot
+        return if snapshot.sync_version != version && @memory.synced?(snapshot.sync_version)
+
+        @memory.sync(snapshot.sync_version) { sync_memory(snapshot) }
+      rescue StandardError
+        # Reads keep working from memory if the local adapter is down.
+        @memory.release_store_check(polled_at) if claimed
       end
 
       def http_adapter
@@ -208,12 +327,27 @@ module Flipper
       end
 
       def setup_sync(options)
-        set_option :sync_interval, options, default: 10, typecast: :float, minimum: 10
         set_option :sync_secret, options
+
+        # Left unset, sync_interval follows sync_method, which can change if
+        # sync_secret is set after initialize.
+        if options.key?(:sync_interval) || ENV.key?("FLIPPER_CLOUD_SYNC_INTERVAL")
+          set_option :sync_interval, options, typecast: :float, minimum: 10
+        end
       end
 
       def setup_adapter(options)
         set_option :local_adapter, options, default: -> { Adapters::Memory.new }, from_env: false
+        # Internal: Flipper::Cloud.set_default passes the Memory adapter that
+        # every thread shares and the Flipper::Configuration to build reads with.
+        @memory = options[:memory]
+        @adapter_builder = options[:adapter_builder]
+        if @adapter_builder
+          # One storage adapter: wrapped by the use adapters for syncs here,
+          # and behind memory for reads in memory_adapter.
+          @store = @adapter_builder.build_store
+          self.local_adapter = @adapter_builder.wrap(@store)
+        end
         @adapter_block = ->(adapter) { adapter }
       end
 

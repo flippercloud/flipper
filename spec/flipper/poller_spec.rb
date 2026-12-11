@@ -20,7 +20,7 @@ RSpec.describe Flipper::Poller do
 
   before do
     stub_request(:get, "#{url}/features?exclude_gate_names=true")
-      .to_return(status: 200, body: JSON.generate(features: []))
+      .to_return(body: JSON.generate(features: []))
 
     allow(subject).to receive(:loop).and_yield # Make loop just call once
     allow(subject).to receive(:wait_for_stop).and_return(false) # Disable condition waits
@@ -58,7 +58,7 @@ RSpec.describe Flipper::Poller do
   describe "#sync" do
     it "syncs remote adapter to local adapter" do
       stub_request(:get, "#{url}/features?exclude_gate_names=true")
-        .to_return(status: 200, body: JSON.generate(
+        .to_return(body: JSON.generate(
           features: [
             {
               key: "polling",
@@ -78,7 +78,6 @@ RSpec.describe Flipper::Poller do
       before do
         stub_request(:get, "#{url}/features?exclude_gate_names=true")
           .to_return(
-            status: 200,
             body: JSON.generate(
               features: [
                 {
@@ -152,7 +151,6 @@ RSpec.describe Flipper::Poller do
       before do
         stub_request(:get, "#{url}/features?exclude_gate_names=true")
           .to_return(
-            status: 200,
             body: JSON.generate(
               features: [
                 {
@@ -177,7 +175,6 @@ RSpec.describe Flipper::Poller do
       before do
         stub_request(:get, "#{url}/features?exclude_gate_names=true")
           .to_return(
-            status: 200,
             body: JSON.generate(
               features: [
                 {
@@ -201,7 +198,6 @@ RSpec.describe Flipper::Poller do
       before do
         stub_request(:get, "#{url}/features?exclude_gate_names=true")
           .to_return(
-            status: 200,
             body: JSON.generate(
               features: [
                 {
@@ -235,7 +231,6 @@ RSpec.describe Flipper::Poller do
       before do
         stub_request(:get, "#{url}/features?exclude_gate_names=true")
           .to_return(
-            status: 200,
             body: JSON.generate(
               features: [
                 {
@@ -270,7 +265,6 @@ RSpec.describe Flipper::Poller do
       before do
         stub_request(:get, "#{url}/features?exclude_gate_names=true")
           .to_return(
-            status: 200,
             body: JSON.generate(
               features: [
                 {
@@ -305,7 +299,6 @@ RSpec.describe Flipper::Poller do
         # First sync increases interval to 60
         stub_request(:get, "#{url}/features?exclude_gate_names=true")
           .to_return(
-            status: 200,
             body: JSON.generate(
               features: [
                 {
@@ -319,7 +312,6 @@ RSpec.describe Flipper::Poller do
             headers: { "poll-interval" => "60" }
           ).times(1).then
           .to_return(
-            status: 200,
             body: JSON.generate(
               features: [
                 {
@@ -351,7 +343,6 @@ RSpec.describe Flipper::Poller do
       before do
         stub_request(:get, "#{url}/features?exclude_gate_names=true")
           .to_return(
-            status: 200,
             body: JSON.generate(
               features: [
                 {
@@ -531,6 +522,39 @@ RSpec.describe Flipper::Poller do
       subject.start
     end
 
+    it "waits out the interval after a recent sync before polling again" do
+      allow(Concurrent).to receive(:monotonic_time).and_return(4000.0, 4005.0)
+      subject.sync
+      allow(subject).to receive(:jitter).and_return(0)
+
+      expect(subject).to receive(:wait_for_stop).with(0).ordered.and_return(false)
+      expect(subject).to receive(:wait_for_stop).with(3595.0).ordered.and_return(false)
+      expect(subject).to receive(:sync).ordered
+      expect(subject).to receive(:wait_for_stop).with(3600.0).ordered.and_return(false)
+      subject.start
+    end
+
+    it "skips the next sync when stopped during the wait after a recent sync" do
+      allow(Concurrent).to receive(:monotonic_time).and_return(4000.0, 4005.0)
+      subject.sync
+      allow(subject).to receive(:jitter).and_return(0)
+
+      expect(subject).to receive(:wait_for_stop).with(0).ordered.and_return(false)
+      expect(subject).to receive(:wait_for_stop).with(3595.0).ordered.and_return(true)
+      expect(subject).not_to receive(:sync)
+      subject.start
+    end
+
+    it "polls right away when it has never synced" do
+      allow(Concurrent).to receive(:monotonic_time).and_return(4000.0)
+      allow(subject).to receive(:jitter).and_return(0)
+
+      expect(subject).to receive(:wait_for_stop).with(0).ordered.and_return(false)
+      expect(subject).to receive(:sync).ordered
+      expect(subject).to receive(:wait_for_stop).with(3600.0).ordered.and_return(false)
+      subject.start
+    end
+
     it "keeps using its Mutex after a fork" do
       mutex = subject.instance_variable_get(:@mutex)
       allow(Process).to receive(:pid).and_return(Process.pid + 1)
@@ -556,7 +580,6 @@ RSpec.describe Flipper::Poller do
       before do
         stub_request(:get, "#{url}/features?exclude_gate_names=true")
           .to_return(
-            status: 200,
             body: JSON.generate(features: []),
             headers: { "poll-shutdown" => "true" }
           )

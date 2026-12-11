@@ -3,6 +3,9 @@ module Flipper
     class Failsafe
       include ::Flipper::Adapter
 
+      # Public: The wrapped adapter.
+      attr_reader :adapter
+
       # Public: Build a new Failsafe instance.
       #
       # adapter   - Flipper adapter to guard.
@@ -14,10 +17,26 @@ module Flipper
         @errors = options.fetch(:errors, [StandardError])
       end
 
+      def read_only?
+        @adapter.read_only?
+      end
+
       def features
         @adapter.features
       rescue *@errors
         Set.new
+      end
+
+      def sync_version
+        @adapter.sync_version
+      rescue *@errors
+        nil
+      end
+
+      def sync_version=(version)
+        @adapter.sync_version = version
+      rescue *@errors
+        nil
       end
 
       def add(feature)

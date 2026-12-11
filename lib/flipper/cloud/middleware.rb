@@ -32,7 +32,7 @@ module Flipper
             Rack::CONTENT_TYPE => "application/json",
           }
           body = "{}"
-          payload = request.body.read
+          payload = request.body&.read || "" # rack.input is optional since Rack 3.1
           signature = request.env["HTTP_FLIPPER_CLOUD_SIGNATURE"]
           flipper = env.fetch(@env_key)
 
@@ -42,7 +42,7 @@ module Flipper
               begin
                 flipper.sync(cache_bust: true)
                 body = JSON.generate({
-                  groups: Flipper.group_names.map { |name| {name: name}}
+                  groups: flipper.group_names.map { |name| {name: name}}
                 })
               rescue Flipper::Adapters::Http::Error => error
                 status = error.response.code.to_i == 402 ? 402 : 500

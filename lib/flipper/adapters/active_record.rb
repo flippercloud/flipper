@@ -19,12 +19,20 @@ module Flipper
         Run `rails generate flipper:update` and `rails db:migrate`.
       EOS
 
+      # Private: The sync version lives in the gates table under the reserved
+      # feature key SyncVersion::KEY, which has no row in the features table, so
+      # features and get_all never see it.
+      SYNC_VERSION_GATE_KEY = "sync_version".freeze
+
       # Public: Initialize a new ActiveRecord adapter instance.
       #
       # name - The Symbol name for this adapter. Optional (default :active_record)
       # feature_class - The AR class responsible for the features table.
       # gate_class - The AR class responsible for the gates table.
       # table_prefix - The prefix for the default features and gates tables.
+      #                Migrations apply Rails' global table_name_prefix but
+      #                this adapter doesn't, so pass the same prefix here (and
+      #                run flipper:active_record without --table-prefix).
       #
       # Allowing the overriding of name is so you can differentiate multiple
       # instances of this adapter from each other, if, for some reason, that is
@@ -33,6 +41,11 @@ module Flipper
       # Allowing the overriding of the default feature/gate classes means you
       # can roll your own tables and what not, if you so desire.
       def initialize(options = {})
+        # The default models are defined when ActiveRecord::Base loads (see
+        # on_load above). Load it now in case nothing else has yet, like in
+        # the flipper CLI or a rake task.
+        require "active_record/base"
+
         @name = options.fetch(:name, :active_record)
         table_prefix = options[:table_prefix]
         @feature_class = options.fetch(:feature_class) do
@@ -50,6 +63,7 @@ module Flipper
 
       # Public: Adds a feature to the set of known features.
       def add(feature)
+        ensure_not_reserved_key!(feature)
         with_write_connection(@feature_class) do
           @feature_class.transaction(requires_new: true) do
             begin
@@ -72,7 +86,8 @@ module Flipper
         with_write_connection(@feature_class) do
           @feature_class.transaction do
             @feature_class.where(key: feature.key).destroy_all
-            clear(feature)
+            # Removing the reserved name must not delete the sync version.
+            clear(feature) unless Flipper.reserved_key?(feature.key)
           end
         end
         true
@@ -80,6 +95,7 @@ module Flipper
 
       # Public: Clears the gate values for a feature.
       def clear(feature)
+        ensure_not_reserved_key!(feature)
         with_write_connection(@gate_class) { @gate_class.where(feature_key: feature.key).destroy_all }
         true
       end
@@ -137,6 +153,33 @@ module Flipper
         end
       end
 
+      # Public: The Flipper::SyncVersion of the flags last synced into this
+      # adapter, shared by every process using the same tables.
+      def sync_version
+        value = with_connection(@gate_class) do
+          sync_version_scope.pluck(:value).first
+        end
+        SyncVersion.parse(value)
+      end
+
+      # Public: Records the Flipper::SyncVersion of the flags just synced.
+      def sync_version=(version)
+        with_write_connection(@gate_class) do
+          @gate_class.transaction(requires_new: true) do
+            sync_version_scope.delete_all
+            begin
+              @gate_class.create! do |g|
+                g.feature_key = SyncVersion::KEY
+                g.key = SYNC_VERSION_GATE_KEY
+                g.value = version.to_s
+              end
+            rescue ::ActiveRecord::RecordNotUnique
+              # another process recorded the same version at the same time
+            end
+          end
+        end
+      end
+
       # Public: Enables a gate for a given thing.
       #
       # feature - The Flipper::Feature for the gate.
@@ -145,6 +188,7 @@ module Flipper
       #
       # Returns true.
       def enable(feature, gate, thing)
+        ensure_not_reserved_key!(feature)
         case gate.data_type
         when :boolean
           set(feature, gate, thing, clear: true)
@@ -169,6 +213,7 @@ module Flipper
       #
       # Returns true.
       def disable(feature, gate, thing)
+        ensure_not_reserved_key!(feature)
         case gate.data_type
         when :boolean
           clear(feature)
@@ -196,11 +241,23 @@ module Flipper
 
       private
 
+      def sync_version_scope
+        @gate_class.where(feature_key: SyncVersion::KEY, key: SYNC_VERSION_GATE_KEY)
+      end
+
       def model_class(default_class, table_prefix, table_name)
         return default_class if table_prefix.nil?
 
-        Class.new(default_class) do
+        # Subclass the abstract Model, not default_class. A subclass of a
+        # concrete model loads its parent's columns too, which fails when
+        # only the prefixed tables exist.
+        Class.new(Model) do
           self.table_name = "#{table_prefix}#{table_name}"
+
+          # Validators declared on ActiveRecord::Base already come through Model.
+          (default_class.validators - Model.validators).each do |validator|
+            validates_with validator.class, validator.options.merge(attributes: validator.attributes)
+          end
         end
       end
 
