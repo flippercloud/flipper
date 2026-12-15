@@ -138,6 +138,8 @@ jobs:
       - name: Start MongoDB
         uses: supercharge/mongodb-github-action@1.12.1
         with:
+          # Docker Hub rate limits anonymous pulls; ECR Public mirrors the same official image
+          mongodb-image: public.ecr.aws/docker/library/mongo
           mongodb-version: 4.0
       - name: Check out repository code
         uses: actions/checkout@v7
