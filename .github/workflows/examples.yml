@@ -67,6 +67,15 @@ jobs:
     steps:
       - name: Setup memcached
         uses: KeisukeYamashita/memcached-actions@v1
+      - name: Pull MongoDB image
+        # ECR Public throttles bursts of anonymous pulls, so retry before the action
+        # runs it. The tag is 4 because Actions reads mongodb-version 4.0 as a number.
+        run: |
+          for attempt in 1 2 3 4 5; do
+            docker pull public.ecr.aws/docker/library/mongo:4 && exit 0
+            sleep $((attempt * 10))
+          done
+          exit 1
       - name: Start MongoDB
         uses: supercharge/mongodb-github-action@1.12.1
         with:
