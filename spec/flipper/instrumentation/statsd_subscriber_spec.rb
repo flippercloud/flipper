@@ -118,7 +118,7 @@ RSpec.describe Flipper::Instrumentation::StatsdSubscriber do
     # A child process so nothing else has loaded it. RUBYLIB finds the bundled gems
     # (CI installs them outside GEM_HOME) without loading Bundler.
     env = { "RUBYLIB" => $LOAD_PATH.join(File::PATH_SEPARATOR) }
-    script = "require 'flipper'; require 'flipper/instrumentation/statsd'; " \
+    script = "require 'flipper/instrumentation/statsd'; require 'flipper'; " \
              "Flipper.new(Flipper::Adapters::Memory.new, instrumenter: ActiveSupport::Notifications).enabled?(:search)"
     _, stderr, status = Bundler.with_unbundled_env do
       Open3.capture3(env, RbConfig.ruby, "-Ilib", "-e", script, chdir: FlipperRoot.to_s)

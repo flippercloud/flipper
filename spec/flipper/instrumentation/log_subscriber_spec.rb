@@ -123,7 +123,7 @@ RSpec.describe Flipper::Instrumentation::LogSubscriber do
     # A child process so nothing else has loaded it. RUBYLIB finds the bundled gems
     # (CI installs them outside GEM_HOME) without loading Bundler.
     env = { "RUBYLIB" => $LOAD_PATH.join(File::PATH_SEPARATOR) }
-    script = "require 'logger'; require 'flipper'; require 'flipper/instrumentation/log_subscriber'; " \
+    script = "require 'flipper'; require 'flipper/instrumentation/log_subscriber'; " \
              "Flipper::Instrumentation::LogSubscriber.logger = Logger.new($stdout); " \
              "Flipper.new(Flipper::Adapters::Memory.new, instrumenter: ActiveSupport::Notifications).enabled?(:search)"
     stdout, stderr, status = Bundler.with_unbundled_env do
