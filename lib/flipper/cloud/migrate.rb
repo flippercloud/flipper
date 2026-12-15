@@ -37,19 +37,7 @@ module Flipper
         metadata: {app_name: app_name},
       }
 
-      client = build_client("/api")
-      begin
-        response = client.post("/migrate", Typecast.to_gzip(Typecast.to_json(payload)))
-      rescue *NETWORK_ERRORS => error
-        return unreachable_result(error)
-      end
-      body = Typecast.from_json(response.body) rescue nil
-
-      MigrateResult.new(
-        code: response.code.to_i,
-        url: body&.dig("url"),
-        message: body&.dig("error"),
-      )
+      post_to_cloud(build_client("/api"), "/migrate", Typecast.to_gzip(Typecast.to_json(payload)))
     end
 
     # Public: Push features to an existing Flipper Cloud project.
@@ -64,24 +52,17 @@ module Flipper
       client = build_client("/adapter", headers: {
         "flipper-cloud-token" => token,
       })
-      begin
-        response = client.post("/import", Typecast.to_gzip(export.contents))
-      rescue *NETWORK_ERRORS => error
-        return unreachable_result(error)
-      end
-      body = Typecast.from_json(response.body) rescue nil
-
-      MigrateResult.new(
-        code: response.code.to_i,
-        url: nil,
-        message: body&.dig("error"),
-      )
+      post_to_cloud(client, "/import", Typecast.to_gzip(export.contents))
     end
 
-    def self.unreachable_result(error)
+    def self.post_to_cloud(client, path, body)
+      response = client.post(path, body)
+      data = Typecast.from_json(response.body) rescue nil
+      MigrateResult.new(code: response.code.to_i, url: data&.dig("url"), message: data&.dig("error"))
+    rescue *NETWORK_ERRORS => error
       MigrateResult.new(message: "Could not reach Flipper Cloud (#{error.message})")
     end
-    private_class_method :unreachable_result
+    private_class_method :post_to_cloud
 
     # Private: Build an HTTP client for Cloud API requests.
     def self.build_client(path, headers: {})
