@@ -1,5 +1,7 @@
 require 'securerandom'
-require 'active_support/gem_version'
+require 'logger'
+require 'active_support'
+require 'active_support/core_ext/object/blank'
 require 'active_support/notifications'
 require 'active_support/log_subscriber'
 
