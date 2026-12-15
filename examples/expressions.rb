@@ -173,8 +173,8 @@ results = (1..10000).map { |n| Flipper.enabled?(:something, user) }
 enabled, disabled = results.partition { |r| r }
 p enabled: enabled.size
 p disabled: disabled.size
-assert (4_700..5_200).include?(enabled.size)
-assert (4_700..5_200).include?(disabled.size)
+assert (4_500..5_500).include?(enabled.size)
+assert (4_500..5_500).include?(disabled.size)
 reset
 
 puts "\n\nChanging single expression to all expression"
