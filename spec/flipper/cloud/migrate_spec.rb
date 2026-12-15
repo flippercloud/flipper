@@ -88,7 +88,7 @@ RSpec.describe Flipper::Cloud, ".migrate" do
 
       expect(result.code).to be_nil
       expect(result.url).to be_nil
-      expect(result.message).to start_with("Could not reach Flipper Cloud (Connection refused")
+      expect(result.message).to eq("Could not reach Flipper Cloud (Errno::ECONNREFUSED)")
     end
 
     it "returns a failed result when the response is not valid HTTP" do
@@ -97,7 +97,7 @@ RSpec.describe Flipper::Cloud, ".migrate" do
       result = Flipper::Cloud.migrate(flipper)
 
       expect(result.url).to be_nil
-      expect(result.message).to eq("Could not reach Flipper Cloud (wrong status line)")
+      expect(result.message).to eq("Could not reach Flipper Cloud (Net::HTTPBadResponse)")
     end
 
     it "does not report local export errors as Cloud being unreachable" do

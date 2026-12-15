@@ -62,7 +62,7 @@ module Flipper
       data = Typecast.from_json(response.body) rescue nil
       MigrateResult.new(code: response.code.to_i, url: data&.dig("url"), message: data&.dig("error"))
     rescue *NETWORK_ERRORS => error
-      MigrateResult.new(message: "Could not reach Flipper Cloud (#{error.message})")
+      MigrateResult.new(message: "Could not reach Flipper Cloud (#{error.class})")
     end
     private_class_method :post_to_cloud
 
