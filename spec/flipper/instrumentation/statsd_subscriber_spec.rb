@@ -114,7 +114,7 @@ RSpec.describe Flipper::Instrumentation::StatsdSubscriber do
     end
   end
 
-  it "loads active_support itself, as apps outside Rails need" do
+  it "loads the Active Support it needs itself, as apps outside Rails need" do
     # A child process so nothing else has loaded it. RUBYLIB finds the bundled gems
     # (CI installs them outside GEM_HOME) without loading Bundler.
     env = { "RUBYLIB" => $LOAD_PATH.join(File::PATH_SEPARATOR) }

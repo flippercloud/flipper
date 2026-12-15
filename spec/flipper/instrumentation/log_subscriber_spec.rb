@@ -1,6 +1,5 @@
 require 'logger'
 require 'open3'
-require 'active_support/core_ext/object/blank'
 require 'flipper/instrumentation/log_subscriber'
 require 'flipper/adapters/instrumented'
 
@@ -120,18 +119,19 @@ RSpec.describe Flipper::Instrumentation::LogSubscriber do
     end
   end
 
-  it "loads active_support itself, as apps outside Rails need" do
+  it "loads the Active Support it needs itself, as apps outside Rails need" do
     # A child process so nothing else has loaded it. RUBYLIB finds the bundled gems
     # (CI installs them outside GEM_HOME) without loading Bundler.
     env = { "RUBYLIB" => $LOAD_PATH.join(File::PATH_SEPARATOR) }
     script = "require 'logger'; require 'flipper'; require 'flipper/instrumentation/log_subscriber'; " \
-             "Flipper::Instrumentation::LogSubscriber.logger = Logger.new(nil); " \
+             "Flipper::Instrumentation::LogSubscriber.logger = Logger.new($stdout); " \
              "Flipper.new(Flipper::Adapters::Memory.new, instrumenter: ActiveSupport::Notifications).enabled?(:search)"
-    _, stderr, status = Bundler.with_unbundled_env do
+    stdout, stderr, status = Bundler.with_unbundled_env do
       Open3.capture3(env, RbConfig.ruby, "-Ilib", "-e", script, chdir: FlipperRoot.to_s)
     end
 
     expect(status).to be_success, stderr
+    expect(stdout).to include("Flipper feature(search) enabled? false")
   end
 
   def find_line(str)
