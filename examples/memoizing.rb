@@ -1,4 +1,5 @@
 require 'bundler/setup'
+require 'active_support'
 require 'flipper'
 require 'flipper/adapters/operation_logger'
 require 'flipper/instrumentation/log_subscriber'
