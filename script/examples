@@ -4,7 +4,7 @@
 set -e
 
 # Run all examples individually
-for example in examples/**/*.rb; do
+for example in examples/*.rb examples/*/*.rb; do
   # Skip examples that have setup in name
   echo $example | grep -q "setup" && continue;
   # Skip examples that have cloud in name
