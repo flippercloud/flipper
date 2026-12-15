@@ -102,10 +102,12 @@ RSpec.describe Flipper::Expressions::Time do
         "2026-11-01T09:30:00+2401",
         "2026-11-01T09:30:00+24:00",
         "2026-11-01T09:30:00+0000099",
-        "2026-11-01T09:30:00+9.5",
       ].each do |value|
         expect(described_class.call(value)).to be_nil, "expected #{value.inspect} to be nil"
       end
+
+      # date 3.7+ warns that a decimal hour offset is deprecated (always on Ruby < 3.0)
+      expect(silence { described_class.call("2026-11-01T09:30:00+9.5") }).to be_nil
     end
 
     it "reads the offsets and zones that Time and DateTime write" do
