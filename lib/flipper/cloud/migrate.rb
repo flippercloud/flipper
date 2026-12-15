@@ -18,6 +18,8 @@ module Flipper
       SystemCallError,
       IOError,
       Timeout::Error,
+      Net::ProtocolError,
+      Net::HTTPBadResponse,
       OpenSSL::SSL::SSLError,
     ].freeze
     private_constant :NETWORK_ERRORS

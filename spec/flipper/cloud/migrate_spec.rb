@@ -91,6 +91,15 @@ RSpec.describe Flipper::Cloud, ".migrate" do
       expect(result.message).to start_with("Could not reach Flipper Cloud (Connection refused")
     end
 
+    it "returns a failed result when the response is not valid HTTP" do
+      stub_request(:post, "https://localhost:5555/api/migrate").to_raise(Net::HTTPBadResponse.new("wrong status line"))
+
+      result = Flipper::Cloud.migrate(flipper)
+
+      expect(result.url).to be_nil
+      expect(result.message).to eq("Could not reach Flipper Cloud (wrong status line)")
+    end
+
     it "does not report local export errors as Cloud being unreachable" do
       allow(flipper).to receive(:export).and_raise(Errno::EISDIR)
 
