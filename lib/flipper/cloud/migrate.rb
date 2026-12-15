@@ -4,7 +4,23 @@ require "flipper/typecast"
 
 module Flipper
   module Cloud
-    MigrateResult = Struct.new(:code, :url, :message, keyword_init: true)
+    MigrateResult = Struct.new(:code, :url, :message, keyword_init: true) do
+      def failure_message(action)
+        text = "#{action} failed"
+        text += " (HTTP #{code})" if code
+        text += ": #{message}" if message
+        text
+      end
+    end
+
+    NETWORK_ERRORS = [
+      SocketError,
+      SystemCallError,
+      IOError,
+      Timeout::Error,
+      OpenSSL::SSL::SSLError,
+    ].freeze
+    private_constant :NETWORK_ERRORS
 
     DEFAULT_CLOUD_URL = "https://www.flippercloud.io".freeze
 
@@ -30,6 +46,8 @@ module Flipper
         url: body&.dig("url"),
         message: body&.dig("error"),
       )
+    rescue *NETWORK_ERRORS => error
+      unreachable_result(error)
     end
 
     # Public: Push features to an existing Flipper Cloud project.
@@ -52,7 +70,14 @@ module Flipper
         url: nil,
         message: body&.dig("error"),
       )
+    rescue *NETWORK_ERRORS => error
+      unreachable_result(error)
     end
+
+    def self.unreachable_result(error)
+      MigrateResult.new(message: "Could not reach Flipper Cloud (#{error.message})")
+    end
+    private_class_method :unreachable_result
 
     # Private: Build an HTTP client for Cloud API requests.
     def self.build_client(path, headers: {})

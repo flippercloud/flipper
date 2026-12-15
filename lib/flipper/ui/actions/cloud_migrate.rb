@@ -22,8 +22,7 @@ module Flipper
             header 'location', result.url
             halt [@code, @headers, ['']]
           else
-            message = "Migration failed (HTTP #{result.code})"
-            message << ": #{result.message}" if result.message
+            message = result.failure_message("Migration")
             redirect_to "/settings?error=#{Flipper::UI::Util.escape(message)}"
           end
         end

@@ -81,6 +81,25 @@ RSpec.describe Flipper::Cloud, ".migrate" do
       expect(result.message).to eq("Invalid export format")
     end
 
+    it "returns a failed result when Cloud is unreachable" do
+      stub_request(:post, "https://localhost:5555/api/migrate").to_raise(Errno::ECONNREFUSED)
+
+      result = Flipper::Cloud.migrate(flipper)
+
+      expect(result.code).to be_nil
+      expect(result.url).to be_nil
+      expect(result.message).to start_with("Could not reach Flipper Cloud (Connection refused")
+    end
+
+    it "returns a failed result when the request times out" do
+      stub_request(:post, "https://localhost:5555/api/migrate").to_timeout
+
+      result = Flipper::Cloud.migrate(flipper)
+
+      expect(result.url).to be_nil
+      expect(result.message).to start_with("Could not reach Flipper Cloud (")
+    end
+
     it "uses FLIPPER_CLOUD_URL environment variable" do
       stub = stub_request(:post, "https://localhost:5555/api/migrate")
         .to_return(body: '{"url":"https://localhost:5555/cloud/setup/abc"}')
@@ -113,6 +132,15 @@ RSpec.describe Flipper::Cloud, ".migrate" do
 
       expect(result).to be_a(Flipper::Cloud::MigrateResult)
       expect(result.code).to eq(204)
+    end
+
+    it "returns a failed result when Cloud is unreachable" do
+      stub_request(:post, "https://localhost:5555/adapter/import").to_raise(SocketError)
+
+      result = Flipper::Cloud.push("test-token", flipper)
+
+      expect(result.code).to be_nil
+      expect(result.message).to start_with("Could not reach Flipper Cloud (")
     end
 
     it "sends the token as a header" do
@@ -169,6 +197,18 @@ RSpec.describe Flipper::Cloud, ".migrate" do
 
       expect(result.code).to eq(401)
       expect(result.message).to eq("Invalid token")
+    end
+  end
+
+  describe Flipper::Cloud::MigrateResult do
+    it "includes the HTTP code and message in the failure message" do
+      result = Flipper::Cloud::MigrateResult.new(code: 422, message: "Invalid export format")
+      expect(result.failure_message("Migration")).to eq("Migration failed (HTTP 422): Invalid export format")
+    end
+
+    it "leaves out the HTTP code when there was no response" do
+      result = Flipper::Cloud::MigrateResult.new(message: "Could not reach Flipper Cloud")
+      expect(result.failure_message("Push")).to eq("Push failed: Could not reach Flipper Cloud")
     end
   end
 end

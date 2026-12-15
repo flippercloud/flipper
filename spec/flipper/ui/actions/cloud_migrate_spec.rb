@@ -51,6 +51,21 @@ RSpec.describe Flipper::UI::Actions::CloudMigrate do
       end
     end
 
+    context "when Cloud is unreachable" do
+      before do
+        allow(Flipper::Cloud).to receive(:migrate).and_return(
+          Flipper::Cloud::MigrateResult.new(message: "Could not reach Flipper Cloud")
+        )
+
+        post_migrate
+      end
+
+      it 'redirects back to settings with the error' do
+        expect(last_response.status).to be(302)
+        expect(last_response.headers['location']).to include('/settings?error=Migration+failed%3A+Could+not+reach+Flipper+Cloud')
+      end
+    end
+
     context "when read only" do
       before do
         @original_read_only = Flipper::UI.configuration.read_only
