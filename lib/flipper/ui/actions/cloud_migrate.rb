@@ -10,8 +10,7 @@ module Flipper
 
         def post
           unless Flipper::UI.configuration.cloud_recommendation
-            status 404
-            halt [@code, @headers, ['Not Found']]
+            halt [404, @headers, ['Not Found']]
           end
 
           render_read_only if read_only?

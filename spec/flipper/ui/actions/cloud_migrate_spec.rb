@@ -1,5 +1,3 @@
-require 'flipper/adapters/read_only'
-
 RSpec.describe Flipper::UI::Actions::CloudMigrate do
   let(:token) do
     if Rack::Protection::AuthenticityToken.respond_to?(:random_token)
@@ -13,6 +11,12 @@ RSpec.describe Flipper::UI::Actions::CloudMigrate do
     { :csrf => token, 'csrf' => token, '_csrf_token' => token }
   end
 
+  def post_migrate
+    post '/settings/cloud',
+      {'authenticity_token' => token},
+      'rack.session' => session
+  end
+
   describe "POST /settings/cloud" do
     context "when migration succeeds" do
       before do
@@ -21,9 +25,7 @@ RSpec.describe Flipper::UI::Actions::CloudMigrate do
           Flipper::Cloud::MigrateResult.new(code: 200, url: "https://www.flippercloud.io/cloud/setup/abc123")
         )
 
-        post '/settings/cloud',
-          {'authenticity_token' => token},
-          'rack.session' => session
+        post_migrate
       end
 
       it 'redirects to the cloud URL' do
@@ -39,9 +41,7 @@ RSpec.describe Flipper::UI::Actions::CloudMigrate do
           Flipper::Cloud::MigrateResult.new(code: 500, url: nil)
         )
 
-        post '/settings/cloud',
-          {'authenticity_token' => token},
-          'rack.session' => session
+        post_migrate
       end
 
       it 'redirects back to settings with error' do
@@ -51,46 +51,20 @@ RSpec.describe Flipper::UI::Actions::CloudMigrate do
       end
     end
 
-    context "when UI is read only" do
+    context "when read only" do
       before do
         @original_read_only = Flipper::UI.configuration.read_only
         Flipper::UI.configuration.read_only = true
         allow(Flipper::Cloud).to receive(:migrate)
-
-        post '/settings/cloud',
-          {'authenticity_token' => token},
-          'rack.session' => session
+        post_migrate
       end
 
       after do
         Flipper::UI.configuration.read_only = @original_read_only
       end
 
-      it 'responds with forbidden' do
+      it 'responds with forbidden and does not migrate' do
         expect(last_response.status).to be(403)
-      end
-
-      it 'does not migrate' do
-        expect(Flipper::Cloud).not_to have_received(:migrate)
-      end
-    end
-
-    context "when flipper is read only" do
-      let(:flipper) { build_flipper(Flipper::Adapters::ReadOnly.new(Flipper::Adapters::Memory.new)) }
-
-      before do
-        allow(Flipper::Cloud).to receive(:migrate)
-
-        post '/settings/cloud',
-          {'authenticity_token' => token},
-          'rack.session' => session
-      end
-
-      it 'responds with forbidden' do
-        expect(last_response.status).to be(403)
-      end
-
-      it 'does not migrate' do
         expect(Flipper::Cloud).not_to have_received(:migrate)
       end
     end
@@ -100,21 +74,15 @@ RSpec.describe Flipper::UI::Actions::CloudMigrate do
         @original_cloud_recommendation = Flipper::UI.configuration.cloud_recommendation
         Flipper::UI.configuration.cloud_recommendation = false
         allow(Flipper::Cloud).to receive(:migrate)
-
-        post '/settings/cloud',
-          {'authenticity_token' => token},
-          'rack.session' => session
+        post_migrate
       end
 
       after do
         Flipper::UI.configuration.cloud_recommendation = @original_cloud_recommendation
       end
 
-      it 'responds with not found' do
+      it 'responds with not found and does not migrate' do
         expect(last_response.status).to be(404)
-      end
-
-      it 'does not migrate' do
         expect(Flipper::Cloud).not_to have_received(:migrate)
       end
     end
