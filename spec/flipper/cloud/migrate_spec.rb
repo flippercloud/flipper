@@ -91,6 +91,12 @@ RSpec.describe Flipper::Cloud, ".migrate" do
       expect(result.message).to start_with("Could not reach Flipper Cloud (Connection refused")
     end
 
+    it "does not report local export errors as Cloud being unreachable" do
+      allow(flipper).to receive(:export).and_raise(Errno::EISDIR)
+
+      expect { Flipper::Cloud.migrate(flipper) }.to raise_error(Errno::EISDIR)
+    end
+
     it "returns a failed result when the request times out" do
       stub_request(:post, "https://localhost:5555/api/migrate").to_timeout
 
@@ -141,6 +147,12 @@ RSpec.describe Flipper::Cloud, ".migrate" do
 
       expect(result.code).to be_nil
       expect(result.message).to start_with("Could not reach Flipper Cloud (")
+    end
+
+    it "does not report local export errors as Cloud being unreachable" do
+      allow(flipper).to receive(:export).and_raise(Errno::EISDIR)
+
+      expect { Flipper::Cloud.push("test-token", flipper) }.to raise_error(Errno::EISDIR)
     end
 
     it "sends the token as a header" do

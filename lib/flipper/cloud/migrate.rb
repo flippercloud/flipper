@@ -38,7 +38,11 @@ module Flipper
       }
 
       client = build_client("/api")
-      response = client.post("/migrate", Typecast.to_gzip(Typecast.to_json(payload)))
+      begin
+        response = client.post("/migrate", Typecast.to_gzip(Typecast.to_json(payload)))
+      rescue *NETWORK_ERRORS => error
+        return unreachable_result(error)
+      end
       body = Typecast.from_json(response.body) rescue nil
 
       MigrateResult.new(
@@ -46,8 +50,6 @@ module Flipper
         url: body&.dig("url"),
         message: body&.dig("error"),
       )
-    rescue *NETWORK_ERRORS => error
-      unreachable_result(error)
     end
 
     # Public: Push features to an existing Flipper Cloud project.
@@ -62,7 +64,11 @@ module Flipper
       client = build_client("/adapter", headers: {
         "flipper-cloud-token" => token,
       })
-      response = client.post("/import", Typecast.to_gzip(export.contents))
+      begin
+        response = client.post("/import", Typecast.to_gzip(export.contents))
+      rescue *NETWORK_ERRORS => error
+        return unreachable_result(error)
+      end
       body = Typecast.from_json(response.body) rescue nil
 
       MigrateResult.new(
@@ -70,8 +76,6 @@ module Flipper
         url: nil,
         message: body&.dig("error"),
       )
-    rescue *NETWORK_ERRORS => error
-      unreachable_result(error)
     end
 
     def self.unreachable_result(error)
