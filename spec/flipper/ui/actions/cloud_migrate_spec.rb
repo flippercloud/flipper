@@ -1,3 +1,5 @@
+require 'flipper/adapters/read_only'
+
 RSpec.describe Flipper::UI::Actions::CloudMigrate do
   let(:token) do
     if Rack::Protection::AuthenticityToken.respond_to?(:random_token)
@@ -46,6 +48,74 @@ RSpec.describe Flipper::UI::Actions::CloudMigrate do
         expect(last_response.status).to be(302)
         expect(last_response.headers['location']).to include('/settings')
         expect(last_response.headers['location']).to include('error=')
+      end
+    end
+
+    context "when UI is read only" do
+      before do
+        @original_read_only = Flipper::UI.configuration.read_only
+        Flipper::UI.configuration.read_only = true
+        allow(Flipper::Cloud).to receive(:migrate)
+
+        post '/settings/cloud',
+          {'authenticity_token' => token},
+          'rack.session' => session
+      end
+
+      after do
+        Flipper::UI.configuration.read_only = @original_read_only
+      end
+
+      it 'responds with forbidden' do
+        expect(last_response.status).to be(403)
+      end
+
+      it 'does not migrate' do
+        expect(Flipper::Cloud).not_to have_received(:migrate)
+      end
+    end
+
+    context "when flipper is read only" do
+      let(:flipper) { build_flipper(Flipper::Adapters::ReadOnly.new(Flipper::Adapters::Memory.new)) }
+
+      before do
+        allow(Flipper::Cloud).to receive(:migrate)
+
+        post '/settings/cloud',
+          {'authenticity_token' => token},
+          'rack.session' => session
+      end
+
+      it 'responds with forbidden' do
+        expect(last_response.status).to be(403)
+      end
+
+      it 'does not migrate' do
+        expect(Flipper::Cloud).not_to have_received(:migrate)
+      end
+    end
+
+    context "when cloud_recommendation is disabled" do
+      before do
+        @original_cloud_recommendation = Flipper::UI.configuration.cloud_recommendation
+        Flipper::UI.configuration.cloud_recommendation = false
+        allow(Flipper::Cloud).to receive(:migrate)
+
+        post '/settings/cloud',
+          {'authenticity_token' => token},
+          'rack.session' => session
+      end
+
+      after do
+        Flipper::UI.configuration.cloud_recommendation = @original_cloud_recommendation
+      end
+
+      it 'responds with not found' do
+        expect(last_response.status).to be(404)
+      end
+
+      it 'does not migrate' do
+        expect(Flipper::Cloud).not_to have_received(:migrate)
       end
     end
   end
