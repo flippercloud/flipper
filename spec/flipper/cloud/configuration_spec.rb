@@ -24,6 +24,16 @@ RSpec.describe Flipper::Cloud::Configuration do
     expect(instance.instrumenter.instrumenter).to be(instrumenter)
   end
 
+  it "does not start telemetry when telemetry is disabled" do
+    allow(Flipper::Cloud::Telemetry).to receive(:new).and_call_original
+    instrumenter = Object.new
+    instance = described_class.new(required_options.merge(telemetry_enabled: false, instrumenter: instrumenter))
+
+    expect(instance.telemetry).to be_nil
+    expect(instance.instrumenter).to be(instrumenter)
+    expect(Flipper::Cloud::Telemetry).not_to have_received(:new)
+  end
+
   it "can set read_timeout" do
     instance = described_class.new(required_options.merge(read_timeout: 5))
     expect(instance.read_timeout).to eq(5)
