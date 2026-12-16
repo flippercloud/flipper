@@ -490,8 +490,6 @@ RSpec.describe "Flipper::Cloud memory reads" do
       expect(database.get_all["search"][:boolean]).to eq("true")
     end
 
-    # A webhook's fetch can finish after the backstop poll already saw a
-    # newer version.
     def newer_poll_then_older_webhook(cloud, poller)
       poll_cloud(cloud, poller, 6, true)
       expect(cloud.enabled?(:search)).to be(true)
