@@ -1,5 +1,7 @@
 require 'flipper'
 require 'flipper/adapters/cache_base'
+require 'active_support'
+require 'active_support/cache'
 require 'active_support/notifications'
 
 module Flipper
