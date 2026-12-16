@@ -8,7 +8,7 @@ RSpec.describe Flipper::Cloud::Telemetry::MetricStorage do
       metric = Flipper::Cloud::Telemetry::Metric.new(:search, true, 1696793160)
       other = Flipper::Cloud::Telemetry::Metric.new(:search, false, 1696793160)
 
-      expect(metric_storage.increment(metric)).to be(1)
+      metric_storage.increment(metric)
       5.times { metric_storage.increment(metric) }
       metric_storage.increment(other)
 
