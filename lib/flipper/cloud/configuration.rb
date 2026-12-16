@@ -137,7 +137,7 @@ module Flipper
         # Update the poller too, so threads that haven't read since its last
         # poll don't sync its older flags over these. A local adapter without
         # a sync version couldn't refuse them.
-        poller.adapter.import(snapshot)
+        poller.adapter.import(snapshot, keep_newer: true)
 
         if @memory
           # Tracked like a poll's sync, so one that fails partway is synced again.
