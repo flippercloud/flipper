@@ -1,22 +1,22 @@
 require 'concurrent/map'
-require 'concurrent/atomic/atomic_fixnum'
 
 module Flipper
   module Cloud
     class Telemetry
       class MetricStorage
         def initialize
-          @storage = Concurrent::Map.new { |h, k| h[k] = Concurrent::AtomicFixnum.new(0) }
+          @storage = Concurrent::Map.new
         end
 
         def increment(metric)
-          @storage[metric].increment
+          @storage.compute(metric) { |count| (count || 0) + 1 }
         end
 
         def drain
           metrics = {}
           @storage.keys.each do |metric|
-            metrics[metric] = @storage.delete(metric).value
+            count = @storage.delete(metric)
+            metrics[metric] = count if count
           end
           metrics.freeze
         end
