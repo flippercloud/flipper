@@ -35,12 +35,15 @@ RSpec.describe Flipper::Cloud::Telemetry::MetricStorage do
           metric_storage.drain.each { |metric, count| totals[metric] += count }
         end
       end
-      workers = Array.new(4) do
-        Thread.new { 500.times { |i| metric_storage.increment(metrics[i % 2]) } }
+      begin
+        workers = Array.new(4) do
+          Thread.new { 500.times { |i| metric_storage.increment(metrics[i % 2]) } }
+        end
+        workers.each(&:join)
+      ensure
+        done = true
+        drainer.join
       end
-      workers.each(&:join)
-      done = true
-      drainer.join
       metric_storage.drain.each { |metric, count| totals[metric] += count }
 
       expect(totals).to eq(metrics[0] => 1000, metrics[1] => 1000)
