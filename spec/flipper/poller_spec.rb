@@ -407,6 +407,43 @@ RSpec.describe Flipper::Poller do
       expect(poller.thread.join(5)).to be(poller.thread)
     end
 
+    it "joins a worker that was starting when stop was called" do
+      allow(Thread).to receive(:new).and_call_original
+      allow(subject).to receive(:loop).and_call_original
+      allow(subject).to receive(:wait_for_stop).and_call_original
+
+      in_window = Queue.new
+      release = Queue.new
+      go = Queue.new
+      stopping = Queue.new
+      starter = Thread.new { go.pop; subject.start }
+      stopper = Thread.new { go.pop; stopping << true; subject.stop }
+
+      allow(Thread).to receive(:new).and_wrap_original do |original, *args, &block|
+        if Thread.current.equal?(starter)
+          in_window << true
+          release.pop
+        end
+        original.call(*args, &block)
+      end
+
+      go << true
+      Timeout.timeout(5) { in_window.pop }
+      go << true
+      Timeout.timeout(5) { stopping.pop }
+      Timeout.timeout(5) { Thread.pass until stopper.status == "sleep" || !stopper.alive? }
+
+      expect(stopper).to be_alive
+
+      release << true
+      expect(stopper.join(5)).to be(stopper)
+      expect(subject.thread).not_to be_alive
+    ensure
+      release&.push(true)
+      starter&.join(5)
+      stopper&.join(5)
+    end
+
     it "wakes and joins a waiting worker, then starts a replacement" do
       allow(Thread).to receive(:new).and_call_original
       allow(subject).to receive(:loop).and_call_original
