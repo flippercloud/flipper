@@ -1,3 +1,4 @@
+require 'open3'
 require 'active_support/cache'
 require 'flipper/adapters/operation_logger'
 require 'flipper/adapters/active_support_cache_store'
@@ -349,5 +350,21 @@ RSpec.describe Flipper::Adapters::ActiveSupportCacheStore do
     it 'is active_support_cache_store' do
       expect(subject.name).to be(:active_support_cache_store)
     end
+  end
+
+  it "loads the Active Support it needs itself, as apps outside Rails need" do
+    # A child process so nothing else has loaded it. RUBYLIB finds the bundled gems
+    # (CI installs them outside GEM_HOME) without loading Bundler.
+    env = { "RUBYLIB" => $LOAD_PATH.join(File::PATH_SEPARATOR) }
+    script = "require 'flipper/adapters/active_support_cache_store'; " \
+             "cache = ActiveSupport::Cache::MemoryStore.new; " \
+             "flipper = Flipper.new(Flipper::Adapters::ActiveSupportCacheStore.new(Flipper::Adapters::Memory.new, cache)); " \
+             "flipper.enable(:search); print flipper.enabled?(:search)"
+    stdout, stderr, status = Bundler.with_unbundled_env do
+      Open3.capture3(env, RbConfig.ruby, "-Ilib", "-e", script, chdir: FlipperRoot.to_s)
+    end
+
+    expect(status).to be_success, stderr
+    expect(stdout).to eq("true")
   end
 end

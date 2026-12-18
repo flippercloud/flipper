@@ -1,4 +1,3 @@
-require "active_support"
 require "active_support/cache"
 require "flipper/adapters/active_support_cache_store"
 require "flipper/cloud"
