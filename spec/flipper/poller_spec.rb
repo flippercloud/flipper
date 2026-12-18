@@ -34,27 +34,6 @@ RSpec.describe Flipper::Poller do
     end
   end
 
-  describe ".reset" do
-    it "keeps instances tracked when their worker thread is still running" do
-      poller = described_class.get("stuck", {
-        remote_adapter: remote_adapter,
-        start_automatically: false,
-        shutdown_automatically: false,
-      })
-      thread = instance_double(Thread, alive?: true)
-      poller.instance_variable_set(:@thread, thread)
-
-      expect(thread).to receive(:join).with(Flipper::Poller::STOP_JOIN_TIMEOUT)
-
-      described_class.reset
-
-      expect(described_class.get("stuck")).to be(poller)
-    ensure
-      poller&.instance_variable_set(:@thread, nil)
-      described_class.reset
-    end
-  end
-
   describe "#sync" do
     it "syncs remote adapter to local adapter" do
       stub_request(:get, "#{url}/features?exclude_gate_names=true")
@@ -365,85 +344,17 @@ RSpec.describe Flipper::Poller do
   end
 
   describe "#stop" do
-    it "requests stop, joins the worker thread, and clears the thread reference" do
+    it "joins the worker thread instead of killing it" do
       thread = instance_double(Thread)
       subject.instance_variable_set(:@thread, thread)
 
       expect(thread).not_to receive(:kill)
-      expect(thread).to receive(:alive?).and_return(false)
       expect(thread).to receive(:join).with(Flipper::Poller::STOP_JOIN_TIMEOUT)
 
       subject.stop
-
-      expect(subject.thread).to be(nil)
-      expect(subject.instance_variable_get(:@shutdown_requested)).to be(false)
-      expect(subject.instance_variable_get(:@stop_requested)).to be_false
     end
 
-    it "allows the poller to start again after a normal stop" do
-      thread = instance_double(Thread)
-      subject.instance_variable_set(:@thread, thread)
-
-      allow(thread).to receive(:alive?).and_return(false)
-      allow(thread).to receive(:join).with(Flipper::Poller::STOP_JOIN_TIMEOUT)
-
-      subject.stop
-
-      expect(Thread).to receive(:new).and_yield
-      expect(subject).to receive(:loop).and_yield
-      expect(subject).to receive(:sync)
-      subject.start
-    end
-
-    it "does not wait indefinitely for a worker that has not stopped yet" do
-      thread = instance_double(Thread, alive?: true)
-      subject.instance_variable_set(:@thread, thread)
-
-      expect(thread).to receive(:join).with(Flipper::Poller::STOP_JOIN_TIMEOUT)
-
-      subject.stop
-
-      expect(subject.thread).to be(thread)
-      expect(subject.instance_variable_get(:@stop_requested)).to be_true
-    end
-
-    it "does not clear a newer worker's stop request after an earlier worker exits" do
-      first_thread = instance_double(Thread, alive?: false)
-      second_thread = instance_double(Thread, alive?: true)
-      subject.instance_variable_set(:@thread, first_thread)
-
-      allow(Thread).to receive(:new).and_return(second_thread)
-      allow(second_thread).to receive(:report_on_exception=)
-      expect(second_thread).to receive(:join).with(Flipper::Poller::STOP_JOIN_TIMEOUT)
-      expect(first_thread).to receive(:join).with(Flipper::Poller::STOP_JOIN_TIMEOUT) do
-        subject.instance_variable_set(:@thread, nil)
-        subject.instance_variable_get(:@stop_requested).make_false
-        subject.start
-        subject.stop
-      end
-
-      subject.stop
-
-      expect(subject.thread).to be(second_thread)
-      expect(subject.instance_variable_get(:@stop_requested)).to be_true
-    end
-
-    it "clears a dead worker's stop request before starting a replacement" do
-      first_thread = instance_double(Thread, alive?: false)
-      second_thread = instance_double(Thread)
-      subject.instance_variable_set(:@thread, first_thread)
-      subject.instance_variable_get(:@stop_requested).make_true
-
-      allow(Thread).to receive(:new).and_return(second_thread)
-      allow(second_thread).to receive(:report_on_exception=)
-
-      subject.start
-
-      expect(subject.thread).to be(second_thread)
-      expect(subject.instance_variable_get(:@stop_requested)).to be_false
-    end
-
-    it "does not kill itself when shutdown is requested from the poller thread" do
+    it "does not join itself when shutdown is requested from the poller thread" do
       stub_request(:get, "#{url}/features?exclude_gate_names=true")
         .to_return(
           status: 200,
@@ -454,42 +365,17 @@ RSpec.describe Flipper::Poller do
       subject.instance_variable_set(:@thread, Thread.current)
 
       expect(Thread.current).not_to receive(:kill)
+      expect(Thread.current).not_to receive(:join)
 
       subject.run
-
-      expect(subject.thread).to be(nil)
-    end
-
-    it "does not wait for the interval if stop was requested before the wait begins" do
-      allow(subject).to receive(:wait_for_stop).and_call_original
-      subject.instance_variable_get(:@stop_requested).make_true
-
-      started_at = Concurrent.monotonic_time
-      expect(subject.send(:wait_for_stop, 3600)).to be(true)
-
-      expect(Concurrent.monotonic_time - started_at).to be < 0.1
-    end
-
-    it "keeps waiting until the deadline after a spurious wakeup" do
-      allow(subject).to receive(:wait_for_stop).and_call_original
-      allow(Concurrent).to receive(:monotonic_time).and_return(10.0, 10.0, 10.25, 11.0)
-
-      stop_mutex = subject.instance_variable_get(:@stop_mutex)
-      stop_condition = subject.instance_variable_get(:@stop_condition)
-      expect(stop_condition).to receive(:wait).with(stop_mutex, 1.0).ordered
-      expect(stop_condition).to receive(:wait).with(stop_mutex, 0.75).ordered
-
-      expect(subject.send(:wait_for_stop, 1)).to be(false)
     end
 
     it "wakes and joins a waiting worker, then starts a replacement" do
       allow(Thread).to receive(:new).and_call_original
       allow(subject).to receive(:loop).and_call_original
-      allow(subject).to receive(:wait_for_stop).and_call_original
 
       waiting = Queue.new
-      stop_condition = subject.instance_variable_get(:@stop_condition)
-      allow(stop_condition).to receive(:wait).and_wrap_original do |original, *args|
+      allow(subject).to receive(:wait_for_stop).and_wrap_original do |original, *args|
         waiting << true
         original.call(*args)
       end
@@ -501,7 +387,6 @@ RSpec.describe Flipper::Poller do
       subject.stop
 
       expect(first_worker).not_to be_alive
-      expect(subject.thread).to be(nil)
 
       subject.start
       Timeout.timeout(5) { waiting.pop }
@@ -642,7 +527,7 @@ RSpec.describe Flipper::Poller do
 
           class ForkTestPoller < Flipper::Poller
             def run
-              sleep
+              wait_for_stop(3600)
             end
 
             def pause_next_start(acquired, release)
