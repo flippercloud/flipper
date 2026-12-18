@@ -64,14 +64,18 @@ module Flipper
         operation: :stop,
       })
 
-      thread = @mutex.synchronize do
-        @stop_event.set
-        @thread
-      end
+      thread = @thread
+      @stop_event.set
 
       # Shutdown can be requested by a sync on the poller thread itself, which
       # can't join itself. It exits once that sync returns.
-      thread.join(STOP_JOIN_TIMEOUT) if thread && !thread.equal?(Thread.current)
+      return if thread.nil? || thread.equal?(Thread.current)
+
+      begin
+        thread.join(STOP_JOIN_TIMEOUT)
+      rescue StandardError
+        # join re-raises the error a worker died with. Stopping shouldn't.
+      end
     end
 
     def run

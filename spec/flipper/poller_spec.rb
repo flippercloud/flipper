@@ -370,6 +370,38 @@ RSpec.describe Flipper::Poller do
       subject.run
     end
 
+    it "does not raise when the worker died with an error" do
+      allow(Thread).to receive(:new).and_call_original
+      allow(subject).to receive(:loop).and_call_original
+      allow(subject).to receive(:wait_for_stop).and_raise(RangeError)
+
+      subject.start
+      Timeout.timeout(5) { Thread.pass while subject.thread.alive? }
+
+      expect { subject.stop }.not_to raise_error
+    end
+
+    it "can be called by an instrumenter while the worker is starting" do
+      poller = nil
+      instrumenter = Class.new do
+        define_method(:instrument) do |_name, payload = {}, &block|
+          poller.stop if payload[:operation] == :thread_start
+          block&.call(payload)
+        end
+      end.new
+      poller = described_class.new(
+        remote_adapter: remote_adapter,
+        instrumenter: instrumenter,
+        start_automatically: false,
+        shutdown_automatically: false
+      )
+      allow(Thread).to receive(:new).and_call_original
+      allow(poller).to receive(:wait_for_stop).and_call_original
+
+      expect { poller.start }.not_to raise_error
+      expect(poller.thread.join(5)).to be(poller.thread)
+    end
+
     it "wakes and joins a waiting worker, then starts a replacement" do
       allow(Thread).to receive(:new).and_call_original
       allow(subject).to receive(:loop).and_call_original
