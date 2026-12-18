@@ -90,7 +90,7 @@ module Flipper
       # Public: The telemetry instance to use for tracking feature usage.
       attr_accessor :telemetry
 
-      # Public: Should telemetry be enabled or not (default: false).
+      # Public: Should telemetry be enabled or not (default: true).
       attr_accessor :telemetry_enabled
 
       def initialize(options = {})
@@ -353,13 +353,14 @@ module Flipper
       end
 
       def setup_telemetry(options)
+        set_option :telemetry_enabled, options, default: true, typecast: :boolean
+
         # Needs to be after url and token assignments because they are used for
         # uniqueness in Telemetry.instance_for.
         set_option :telemetry, options, from_env: false, default: -> {
-          Telemetry.instance_for(self)
+          Telemetry.instance_for(self) if telemetry_enabled
         }
 
-        set_option :telemetry_enabled, options, default: true, typecast: :boolean
         instrumenter = options.fetch(:instrumenter, Instrumenters::Noop)
         @instrumenter = if telemetry_enabled
           Telemetry::Instrumenter.new(self, instrumenter)
