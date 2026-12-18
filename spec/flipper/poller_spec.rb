@@ -373,10 +373,15 @@ RSpec.describe Flipper::Poller do
     it "does not raise when the worker died with an error" do
       allow(Thread).to receive(:new).and_call_original
       allow(subject).to receive(:loop).and_call_original
-      allow(subject).to receive(:wait_for_stop).and_raise(RangeError)
+      crash = Queue.new
+      allow(subject).to receive(:wait_for_stop) do
+        crash.pop
+        raise RangeError
+      end
 
       subject.start
-      Timeout.timeout(5) { Thread.pass while subject.thread.alive? }
+      crash << true
+      Timeout.timeout(5) { sleep 0.01 while subject.thread.alive? }
 
       expect { subject.stop }.not_to raise_error
     end

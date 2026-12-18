@@ -64,8 +64,10 @@ module Flipper
         operation: :stop,
       })
 
-      thread = @thread
-      @stop_event.set
+      thread = @mutex.synchronize do
+        @stop_event.set
+        @thread
+      end
 
       # Shutdown can be requested by a sync on the poller thread itself, which
       # can't join itself. It exits once that sync returns.
@@ -145,12 +147,13 @@ module Flipper
         @stop_event = Concurrent::Event.new
         @thread = Thread.new { run }
         @thread&.report_on_exception = false
-        @instrumenter.instrument("poller.#{InstrumentationNamespace}", {
-          operation: :thread_start,
-        })
       ensure
         @mutex.unlock
       end
+
+      @instrumenter.instrument("poller.#{InstrumentationNamespace}", {
+        operation: :thread_start,
+      })
     end
 
     def thread_alive?
