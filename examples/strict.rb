@@ -1,7 +1,7 @@
 require 'bundler/setup'
 require 'flipper'
 
-adapter = Flipper::Adapters::Strict.new(Flipper::Adapters::Memory.new)
+adapter = Flipper::Adapters::Strict.new(Flipper::Adapters::Memory.new, :raise)
 flipper = Flipper.new(adapter)
 
 begin

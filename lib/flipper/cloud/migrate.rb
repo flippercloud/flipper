@@ -4,7 +4,25 @@ require "flipper/typecast"
 
 module Flipper
   module Cloud
-    MigrateResult = Struct.new(:code, :url, :message, keyword_init: true)
+    MigrateResult = Struct.new(:code, :url, :message, keyword_init: true) do
+      def failure_message(action)
+        text = "#{action} failed"
+        text += " (HTTP #{code})" if code
+        text += ": #{message}" if message
+        text
+      end
+    end
+
+    NETWORK_ERRORS = [
+      SocketError,
+      SystemCallError,
+      IOError,
+      Timeout::Error,
+      Net::ProtocolError,
+      Net::HTTPBadResponse,
+      OpenSSL::SSL::SSLError,
+    ].freeze
+    private_constant :NETWORK_ERRORS
 
     DEFAULT_CLOUD_URL = "https://www.flippercloud.io".freeze
 
@@ -21,15 +39,7 @@ module Flipper
         metadata: {app_name: app_name},
       }
 
-      client = build_client("/api")
-      response = client.post("/migrate", Typecast.to_gzip(Typecast.to_json(payload)))
-      body = Typecast.from_json(response.body) rescue nil
-
-      MigrateResult.new(
-        code: response.code.to_i,
-        url: body&.dig("url"),
-        message: body&.dig("error"),
-      )
+      post_to_cloud(build_client("/api"), "/migrate", Typecast.to_gzip(Typecast.to_json(payload)))
     end
 
     # Public: Push features to an existing Flipper Cloud project.
@@ -44,15 +54,17 @@ module Flipper
       client = build_client("/adapter", headers: {
         "flipper-cloud-token" => token,
       })
-      response = client.post("/import", Typecast.to_gzip(export.contents))
-      body = Typecast.from_json(response.body) rescue nil
-
-      MigrateResult.new(
-        code: response.code.to_i,
-        url: nil,
-        message: body&.dig("error"),
-      )
+      post_to_cloud(client, "/import", Typecast.to_gzip(export.contents))
     end
+
+    def self.post_to_cloud(client, path, body)
+      response = client.post(path, body)
+      data = Typecast.from_json(response.body) rescue nil
+      MigrateResult.new(code: response.code.to_i, url: data&.dig("url"), message: data&.dig("error"))
+    rescue *NETWORK_ERRORS => error
+      MigrateResult.new(message: "Could not reach Flipper Cloud (#{error.class})")
+    end
+    private_class_method :post_to_cloud
 
     # Private: Build an HTTP client for Cloud API requests.
     def self.build_client(path, headers: {})

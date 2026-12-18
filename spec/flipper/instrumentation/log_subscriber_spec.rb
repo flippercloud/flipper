@@ -1,13 +1,7 @@
 require 'logger'
-require 'active_support/core_ext/object/blank'
+require 'open3'
 require 'flipper/instrumentation/log_subscriber'
 require 'flipper/adapters/instrumented'
-
-begin
-  require 'active_support/isolated_execution_state'
-rescue LoadError
-  # ActiveSupport::IsolatedExecutionState is only available in Rails 5.2+
-end
 
 # Don't log in other tests, we'll manually re-attach when this one starts
 Flipper::Instrumentation::LogSubscriber.detach
@@ -123,6 +117,21 @@ RSpec.describe Flipper::Instrumentation::LogSubscriber do
       adapter_line = find_line('Flipper adapter(memory) features')
       expect(adapter_line).to include('[ result=')
     end
+  end
+
+  it "loads the Active Support it needs itself, as apps outside Rails need" do
+    # A child process so nothing else has loaded it. RUBYLIB finds the bundled gems
+    # (CI installs them outside GEM_HOME) without loading Bundler.
+    env = { "RUBYLIB" => $LOAD_PATH.join(File::PATH_SEPARATOR) }
+    script = "require 'flipper'; require 'flipper/instrumentation/log_subscriber'; " \
+             "Flipper::Instrumentation::LogSubscriber.logger = Logger.new($stdout); " \
+             "Flipper.new(Flipper::Adapters::Memory.new, instrumenter: ActiveSupport::Notifications).enabled?(:search)"
+    stdout, stderr, status = Bundler.with_unbundled_env do
+      Open3.capture3(env, RbConfig.ruby, "-Ilib", "-e", script, chdir: FlipperRoot.to_s)
+    end
+
+    expect(status).to be_success, stderr
+    expect(stdout).to include("Flipper feature(search) enabled? false")
   end
 
   def find_line(str)

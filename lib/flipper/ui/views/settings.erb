@@ -2,7 +2,7 @@
   <div class="alert alert-danger"><%= params["error"] %></div>
 <% end %>
 
-<% if Flipper::UI.configuration.cloud_recommendation %>
+<% if Flipper::UI.configuration.cloud_recommendation && write_allowed? %>
   <div class="card mb-4">
     <div class="card-header">
       <h4 class="m-0">Migrate to Flipper Cloud</h4>

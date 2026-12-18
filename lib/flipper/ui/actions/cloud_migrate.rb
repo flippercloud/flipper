@@ -9,6 +9,12 @@ module Flipper
         route %r{\A/settings\/cloud/?\Z}
 
         def post
+          unless Flipper::UI.configuration.cloud_recommendation
+            halt [404, @headers, ['Not Found']]
+          end
+
+          render_read_only if read_only?
+
           result = Flipper::Cloud.migrate(flipper)
 
           if result.url
@@ -16,8 +22,7 @@ module Flipper
             header 'location', result.url
             halt [@code, @headers, ['']]
           else
-            message = "Migration failed (HTTP #{result.code})"
-            message << ": #{result.message}" if result.message
+            message = result.failure_message("Migration")
             redirect_to "/settings?error=#{Flipper::UI::Util.escape(message)}"
           end
         end

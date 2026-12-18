@@ -8,7 +8,7 @@ RSpec.shared_examples "a gemspec declaring the bundled gems it requires" do
 
   it "declares the bundled gems its files require" do
     required = spec.files.grep(/\.rb\z/).flat_map do |file|
-      FlipperRoot.join(file).read.scan(/^\s*require ['"]([\w-]+)['"]/).flatten
+      FlipperRoot.join(file).read(encoding: "UTF-8").scan(/^\s*require ['"]([\w-]+)['"]/).flatten
     end
     undeclared = bundled_gems - spec.runtime_dependencies.map(&:name)
 

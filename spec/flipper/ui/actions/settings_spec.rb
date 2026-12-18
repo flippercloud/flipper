@@ -40,4 +40,20 @@ RSpec.describe Flipper::UI::Actions::Settings do
       expect(last_response.body).not_to include('Migrate to Flipper Cloud')
     end
   end
+
+  describe 'GET /settings with read only UI' do
+    before do
+      @original_read_only = Flipper::UI.configuration.read_only
+      Flipper::UI.configuration.read_only = true
+      get '/settings'
+    end
+
+    after do
+      Flipper::UI.configuration.read_only = @original_read_only
+    end
+
+    it 'does not include migrate to Flipper Cloud card' do
+      expect(last_response.body).not_to include('Migrate to Flipper Cloud')
+    end
+  end
 end

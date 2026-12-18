@@ -1,4 +1,6 @@
 require 'securerandom'
+require 'logger'
+require 'active_support'
 require 'active_support/notifications'
 require 'flipper/instrumentation/statsd_subscriber'
 

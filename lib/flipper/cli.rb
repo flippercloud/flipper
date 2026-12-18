@@ -126,9 +126,7 @@ module Flipper
               ui.info "Open this URL in your browser to finish migrating your features:"
               ui.info result.url
             else
-              message = "Migration failed (HTTP #{result.code})"
-              message << ": #{result.message}" if result.message
-              ui.error message
+              ui.error result.failure_message("Migration")
               exit 1
             end
           when 'push'
@@ -141,9 +139,7 @@ module Flipper
             if result.code == 204
               ui.info "Successfully pushed features to Flipper Cloud"
             else
-              message = "Push failed (HTTP #{result.code})"
-              message << ": #{result.message}" if result.message
-              ui.error message
+              ui.error result.failure_message("Push")
               exit 1
             end
           when nil

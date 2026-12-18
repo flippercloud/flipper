@@ -90,7 +90,7 @@ module Flipper
       # Public: The telemetry instance to use for tracking feature usage.
       attr_accessor :telemetry
 
-      # Public: Should telemetry be enabled or not (default: false).
+      # Public: Should telemetry be enabled or not (default: true).
       attr_accessor :telemetry_enabled
 
       def initialize(options = {})
@@ -136,8 +136,9 @@ module Flipper
         snapshot.sync_version = remote.sync_version
         # Update the poller too, so threads that haven't read since its last
         # poll don't sync its older flags over these. A local adapter without
-        # a sync version couldn't refuse them.
-        poller.adapter.import(snapshot)
+        # a sync version couldn't refuse them. Keep the poller's flags if a poll
+        # saw a newer version while this fetch was in flight.
+        poller.adapter.import(snapshot, keep_newer: true)
 
         if @memory
           # Tracked like a poll's sync, so one that fails partway is synced again.
@@ -352,13 +353,14 @@ module Flipper
       end
 
       def setup_telemetry(options)
+        set_option :telemetry_enabled, options, default: true, typecast: :boolean
+
         # Needs to be after url and token assignments because they are used for
         # uniqueness in Telemetry.instance_for.
         set_option :telemetry, options, from_env: false, default: -> {
-          Telemetry.instance_for(self)
+          Telemetry.instance_for(self) if telemetry_enabled
         }
 
-        set_option :telemetry_enabled, options, default: true, typecast: :boolean
         instrumenter = options.fetch(:instrumenter, Instrumenters::Noop)
         @instrumenter = if telemetry_enabled
           Telemetry::Instrumenter.new(self, instrumenter)

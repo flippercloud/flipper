@@ -84,6 +84,14 @@ RSpec.describe Flipper::CLI do
       end
     end
 
+    describe "feature -p 1/2 -t 1/4" do
+      it do
+        expect(subject).to have_attributes(status: 0, stdout: /0\.5% of actors.*0\.25% of time/m)
+        expect(Flipper.feature('feature').percentage_of_actors_value).to eq(0.5)
+        expect(Flipper.feature('feature').percentage_of_time_value).to eq(0.25)
+      end
+    end
+
     describe %|feature -x '{"Equal":[{"Property":"flipper_id"},"User;1"]}'| do
       it do
         expect(subject).to have_attributes(status: 0, stdout: /feature.*enabled.*User;1/m)
