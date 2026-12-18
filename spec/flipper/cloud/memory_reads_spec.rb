@@ -490,6 +490,32 @@ RSpec.describe "Flipper::Cloud memory reads" do
       expect(database.get_all["search"][:boolean]).to eq("true")
     end
 
+    def newer_poll_then_older_webhook(cloud, poller)
+      poll_cloud(cloud, poller, 6, true)
+      expect(cloud.enabled?(:search)).to be(true)
+
+      stub_cloud(5, false)
+      cloud.sync(cache_bust: true)
+    end
+
+    it "keeps a newer poll's flags when an older webhook fetch finishes last" do
+      cloud, poller, memory = start_process(sync_secret: "secret")
+      newer_poll_then_older_webhook(cloud, poller)
+
+      thread, = start_process(sync_secret: "secret", memory: memory, poller: poller)
+      expect(thread.enabled?(:search)).to be(true)
+      expect(database.get_all["search"][:boolean]).to eq("true")
+    end
+
+    it "keeps a newer poll's flags when an older webhook fetch finishes last without memory reads" do
+      cloud, poller = start_process(sync_secret: "secret", memory: nil)
+      newer_poll_then_older_webhook(cloud, poller)
+
+      instance, = start_process(sync_secret: "secret", memory: nil, poller: poller)
+      expect(instance.enabled?(:search)).to be(true)
+      expect(database.get_all["search"][:boolean]).to eq("true")
+    end
+
     it "keeps flags when reloading from a Memory local adapter" do
       freeze_clock
       cloud, poller = start_process(sync_secret: "secret") do |config|
