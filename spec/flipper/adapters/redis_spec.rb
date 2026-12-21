@@ -32,6 +32,16 @@ RSpec.describe Flipper::Adapters::Redis do
       expect(Flipper.adapter.adapter).to be_a(Flipper::Adapters::Redis)
     end
 
+    it 'does not misread actor ids containing newlines and another gate prefix' do
+      flipper = Flipper.new(subject)
+      actor = Struct.new(:flipper_id).new("1\ngroups/admins")
+      flipper.enable_actor(:search, actor)
+
+      result = subject.get(flipper[:search])
+      expect(result[:actors]).to eq(Set["1\ngroups/admins"])
+      expect(result[:groups]).to eq(Set.new)
+    end
+
     describe 'with a key_prefix' do
       let(:subject) { described_class.new(client, key_prefix: "lockbox:") }
       let(:feature) { Flipper::Feature.new(:search, subject) }
