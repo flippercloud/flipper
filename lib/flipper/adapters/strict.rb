@@ -66,15 +66,19 @@ module Flipper
       end
 
       def get_multi(features)
-        features.each { |feature| assert_feature_exists(feature) }
+        unless self.class.sync_mode || features.empty?
+          # Read the feature list once rather than once per feature.
+          keys = @adapter.features
+          features.each { |feature| assert_feature_exists(feature, keys) }
+        end
         super
       end
 
       private
 
-      def assert_feature_exists(feature)
+      def assert_feature_exists(feature, keys = nil)
         return if self.class.sync_mode
-        return if @adapter.features.include?(feature.key)
+        return if (keys || @adapter.features).include?(feature.key)
 
         case handler
         when Proc then handler.call(feature)
