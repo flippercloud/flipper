@@ -74,6 +74,38 @@ RSpec.describe Flipper::Adapters::Memory do
     expect(subject.get(flipper[:search])[:actors]).to eq(Set["User;2"])
   end
 
+  context "with a source missing gate keys" do
+    let(:actor) { Flipper::Actor.new("1") }
+    let(:admins) { Flipper::Types::Group.new(:admins) }
+
+    it "enables and disables set gates on an imported feature" do
+      export = Flipper::Exporters::Json::Export.new(
+        contents: '{"version":1,"features":{"search":{"boolean":null}}}'
+      )
+      flipper = Flipper.new(subject)
+      flipper.import(export)
+
+      flipper.enable_actor(:search, actor)
+      flipper.enable_group(:search, admins)
+      expect(flipper.enabled?(:search, actor)).to be(true)
+      expect(subject.get(flipper[:search])).to include(actors: Set["1"], groups: Set["admins"])
+
+      flipper.disable_actor(:search, actor)
+      expect(flipper.enabled?(:search, actor)).to be(false)
+      expect(subject.get(flipper[:search])[:actors]).to eq(Set.new)
+    end
+
+    it "disables set gates on a feature from the source hash" do
+      adapter = described_class.new({ "search" => {} })
+      flipper = Flipper.new(adapter)
+
+      flipper.disable_actor(:search, actor)
+      flipper.disable_group(:search, admins)
+
+      expect(adapter.get(flipper[:search])).to include(actors: Set.new, groups: Set.new)
+    end
+  end
+
   describe "#features" do
     let(:adapter) { described_class.new }
     let(:flipper) { Flipper.new(adapter) }
