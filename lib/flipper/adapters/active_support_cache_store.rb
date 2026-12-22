@@ -65,8 +65,8 @@ module Flipper
       private
 
       def default_ttl(cache)
-        store_expires_in = cache.respond_to?(:options) && cache.options[:expires_in]
-        store_expires_in ? nil : 3600
+        options = cache.respond_to?(:options) ? cache.options : {}
+        options[:expires_in] || options[:expires_at] ? nil : 3600
       end
 
       def cache_fetch(key, &block)

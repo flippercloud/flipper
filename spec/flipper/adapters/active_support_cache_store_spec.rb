@@ -63,6 +63,14 @@ RSpec.describe Flipper::Adapters::ActiveSupportCacheStore do
     adapter.get(flipper[:stats])
   end
 
+  it "defers to the cache store's expires_at when no ttl is provided" do
+    cache = ActiveSupport::Cache::MemoryStore.new(expires_at: Time.now + 60)
+    adapter = described_class.new(memory_adapter, cache)
+    expect(adapter.ttl).to be(nil)
+    flipper = Flipper.new(adapter)
+    expect(adapter.get_multi([flipper[:stats], flipper[:search]]).keys).to eq(["stats", "search"])
+  end
+
   it "caches without a ttl when nil is provided" do
     adapter = described_class.new(memory_adapter, cache, nil)
     expect(adapter.ttl).to be(nil)
