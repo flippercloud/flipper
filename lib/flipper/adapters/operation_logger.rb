@@ -15,6 +15,22 @@ module Flipper
           @args = args
           @kwargs = kwargs
         end
+
+        def inspect
+          "#<#{self.class} @type=#{type.inspect}, @args=#{inspect_value(args)}, @kwargs=#{kwargs.inspect}>"
+        end
+
+        private
+
+        # Feature#inspect reads state through the adapter, which would log
+        # more operations while the log is being inspected.
+        def inspect_value(value)
+          case value
+          when Array then "[#{value.map { |item| inspect_value(item) }.join(', ')}]"
+          when Flipper::Feature then "#<Flipper::Feature name=#{value.name.inspect}>"
+          else value.inspect
+          end
+        end
       end
 
       # Internal: An array of the operations that have happened.
