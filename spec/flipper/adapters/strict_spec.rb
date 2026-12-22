@@ -151,4 +151,29 @@ RSpec.describe Flipper::Adapters::Strict do
       expect { subject.add(feature) }.to raise_error(Flipper::Adapters::Strict::NotFound)
     end
   end
+
+  describe "#get_multi" do
+    let(:memory) { Flipper::Adapters::Memory.new }
+    subject { described_class.new(memory, :raise) }
+
+    it "fetches the feature list once across multiple features" do
+      features = [flipper[:foo], flipper[:bar], flipper[:baz]]
+      features.each { |f| memory.add(f) }
+
+      expect(memory).to receive(:features).once.and_call_original
+      subject.get_multi(features)
+    end
+
+    it "does not fetch the feature list when given no features" do
+      expect(memory).not_to receive(:features)
+      expect(subject.get_multi([])).to eq({})
+    end
+
+    it "does not fetch the feature list in sync mode" do
+      expect(memory).not_to receive(:features)
+      described_class.with_sync_mode do
+        subject.get_multi([flipper[:foo], flipper[:bar]])
+      end
+    end
+  end
 end
