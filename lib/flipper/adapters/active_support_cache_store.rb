@@ -13,9 +13,10 @@ module Flipper
       # Public: The race_condition_ttl for all cached data.
       attr_reader :race_condition_ttl
 
-      def initialize(adapter, cache, ttl = nil, expires_in: :none_provided, race_condition_ttl: nil, write_through: false, prefix: nil)
+      # Pass nil as ttl to defer to the cache store's own expiry.
+      def initialize(adapter, cache, ttl = :none_provided, expires_in: :none_provided, race_condition_ttl: nil, write_through: false, prefix: nil)
         if expires_in == :none_provided
-          ttl ||= nil
+          ttl = default_ttl(cache) if ttl == :none_provided
         else
           warn "DEPRECATION WARNING: The `expires_in` kwarg is deprecated for " +
                "Flipper::Adapters::ActiveSupportCacheStore and will be removed " +
@@ -62,6 +63,11 @@ module Flipper
       end
 
       private
+
+      def default_ttl(cache)
+        options = cache.respond_to?(:options) ? cache.options : {}
+        options[:expires_in] || options[:expires_at] ? nil : 3600
+      end
 
       def cache_fetch(key, &block)
         @cache.fetch(key, write_options, &block)

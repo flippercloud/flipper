@@ -7,7 +7,8 @@ module Flipper
     # Public: Adapter that wraps another adapter with the ability to cache
     # adapter calls in Memcached using the Dalli gem.
     class Dalli < CacheBase
-      def initialize(adapter, cache, ttl = 0, prefix: nil)
+      # Pass 0 to cache entries without a time limit.
+      def initialize(adapter, cache, ttl = 3600, prefix: nil)
         super
       end
 

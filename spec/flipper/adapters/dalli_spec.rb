@@ -26,6 +26,13 @@ RSpec.describe Flipper::Adapters::Dalli do
     expect(adapter.ttl).to eq(10)
   end
 
+  it "expires entries after an hour by default" do
+    adapter = described_class.new(memory_adapter, cache)
+    expect(adapter.ttl).to eq(3600)
+    expect(cache).to receive(:fetch).with(anything, 3600).and_call_original
+    adapter.get(flipper[:stats])
+  end
+
   it "knows features_cache_key" do
     expect(adapter.features_cache_key).to eq("flipper/v1/features")
   end
