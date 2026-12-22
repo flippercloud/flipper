@@ -1,3 +1,4 @@
+require 'timeout'
 require 'flipper/adapters/operation_logger'
 
 RSpec.describe Flipper::Adapters::OperationLogger do
@@ -17,6 +18,26 @@ RSpec.describe Flipper::Adapters::OperationLogger do
     expect(output).to match(/operation_logger/)
     expect(output).to match(/@type=:features/)
     expect(output).to match(/@adapter=#<Flipper::Adapters::Memory/)
+  end
+
+  it 'inspects logged features without reading them through the adapter' do
+    feature = Flipper::Feature.new(:stats, subject)
+    subject.get(feature)
+    subject.get_multi([feature])
+
+    output = Timeout.timeout(5) { subject.inspect }
+
+    expect(subject.count).to be(2)
+    expect(output).to include('@type=:get, @args=[#<Flipper::Feature name=:stats>]')
+    expect(output).to include('@type=:get_multi, @args=[[#<Flipper::Feature name=:stats>]]')
+  end
+
+  it 'inspects an operation without logging more operations' do
+    subject.get(Flipper::Feature.new(:stats, subject))
+
+    subject.operations.first.inspect
+
+    expect(subject.count).to be(1)
   end
 
   describe '#get' do
