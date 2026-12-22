@@ -144,6 +144,23 @@ RSpec.describe Flipper::Adapters::ActiveRecord do
           end
         end
 
+        it 'should not poison wrapping transactions on concurrent add' do
+          feature = Flipper::Feature.new(:foo, subject)
+          Flipper::Adapters::ActiveRecord::Feature.create!(key: feature.key)
+
+          # Simulate a concurrent insert between exists? and create!. On PostgreSQL,
+          # rescuing RecordNotUnique inside the savepoint leaves the outer transaction aborted.
+          relation = Flipper::Adapters::ActiveRecord::Feature.where(key: feature.key)
+          allow(Flipper::Adapters::ActiveRecord::Feature).to receive(:where).and_call_original
+          allow(Flipper::Adapters::ActiveRecord::Feature).to receive(:where).with(key: feature.key).and_return(relation)
+          allow(relation).to receive(:exists?).and_return(false)
+
+          ActiveRecord::Base.transaction do
+            subject.add(feature)
+            expect(Flipper::Adapters::ActiveRecord::Feature.count).to eq(1)
+          end
+        end
+
         it "warns once if the gates value column is not text" do
           allow(Flipper::Adapters::ActiveRecord::Gate).
             to receive(:column_for_attribute).
