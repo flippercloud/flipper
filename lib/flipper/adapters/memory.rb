@@ -95,7 +95,7 @@ module Flipper
           when :integer
             gates[gate.key] = thing.value.to_s
           when :set
-            gates[gate.key] = gates[gate.key] | [thing.value.to_s]
+            gates[gate.key] = (gates[gate.key] || Set.new) | [thing.value.to_s]
           when :json
             gates[gate.key] = thing.value
           else
@@ -119,7 +119,7 @@ module Flipper
           when :integer
             gates[gate.key] = thing.value.to_s
           when :set
-            gates[gate.key] = gates[gate.key] - [thing.value.to_s]
+            gates[gate.key] = (gates[gate.key] || Set.new) - [thing.value.to_s]
           when :json
             gates.delete(gate.key)
           else
