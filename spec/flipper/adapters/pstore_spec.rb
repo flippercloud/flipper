@@ -11,6 +11,20 @@ RSpec.describe Flipper::Adapters::PStore do
   it_should_behave_like 'a flipper adapter'
   it_should_behave_like 'an adapter that stores its sync version'
 
+  it 'does not write to the file when reading features that were never added' do
+    flipper = Flipper.new(subject)
+    flipper.enable(:search)
+    bytes = File.binread(subject.path)
+
+    flipper.enabled?(:unknown)
+    subject.get(flipper[:other])
+    subject.get_multi([flipper[:another]])
+    subject.get_all
+    subject.features
+
+    expect(File.binread(subject.path)).to eq(bytes)
+  end
+
   it 'defaults path to flipper.pstore' do
     expect(described_class.new.path).to eq('flipper.pstore')
   end
