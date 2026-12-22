@@ -22,7 +22,7 @@ module Flipper
 
       # Public: The set of known features.
       def features
-        @store.transaction do
+        @store.transaction(true) do
           read_feature_keys
         end
       end
@@ -30,7 +30,7 @@ module Flipper
       # Public: The Flipper::SyncVersion of the flags last synced into this
       # adapter, shared by every process using the same file.
       def sync_version
-        @store.transaction do
+        @store.transaction(true) do
           SyncVersion.parse(read(SyncVersion::KEY))
         end
       end
@@ -70,19 +70,19 @@ module Flipper
 
       # Public
       def get(feature)
-        @store.transaction do
+        @store.transaction(true) do
           result_for_feature(feature)
         end
       end
 
       def get_multi(features)
-        @store.transaction do
+        @store.transaction(true) do
           read_many_features(features)
         end
       end
 
       def get_all(**kwargs)
-        @store.transaction do
+        @store.transaction(true) do
           features = read_feature_keys.map { |key| Flipper::Feature.new(key, self) }
           read_many_features(features)
         end
@@ -207,29 +207,19 @@ module Flipper
 
       # Private
       def set_add(key, value)
-        set_members(key) do |members|
-          members.add(value.to_s)
-        end
+        key = key.to_s
+        @store[key] = set_members(key).add(value.to_s)
       end
 
       # Private
       def set_delete(key, value)
-        set_members(key) do |members|
-          members.delete(value.to_s)
-        end
+        key = key.to_s
+        @store[key] = set_members(key).delete(value.to_s)
       end
 
       # Private
       def set_members(key)
-        key = key.to_s
-
-        @store[key] ||= Set.new
-
-        if block_given?
-          yield @store[key]
-        else
-          @store[key]
-        end
+        @store[key.to_s] || Set.new
       end
     end
   end
