@@ -240,10 +240,12 @@ module Flipper
       #
       # Returns a Set of the values enabled for the gate.
       def fields_to_gate_value(fields, gate)
-        regex = %r{^#{Regexp.escape(gate.key.to_s)}/}
-        keys = fields.grep(regex)
-        values = keys.map { |key| key.split('/', 2).last }
-        values.to_set
+        prefix = "#{gate.key}/"
+        values = Set.new
+        fields.each do |field|
+          values << field.delete_prefix(prefix) if field.start_with?(prefix)
+        end
+        values
       end
 
       # Private
