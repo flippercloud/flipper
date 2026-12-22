@@ -42,6 +42,29 @@ RSpec.describe Flipper::Adapters::ActiveSupportCacheStore do
 
   it "knows default when no ttl or expires_in provided" do
     adapter = described_class.new(memory_adapter, cache)
+    expect(adapter.ttl).to eq(3600)
+  end
+
+  it "expires entries after the default ttl" do
+    adapter = described_class.new(memory_adapter, cache)
+    expect(cache).to receive(:fetch)
+      .with(anything, hash_including(expires_in: 3600))
+      .and_call_original
+    adapter.get(flipper[:stats])
+  end
+
+  it "defers to the cache store's expires_in when no ttl is provided" do
+    cache = ActiveSupport::Cache::MemoryStore.new(expires_in: 60)
+    adapter = described_class.new(memory_adapter, cache)
+    expect(adapter.ttl).to be(nil)
+    expect(cache).to receive(:fetch)
+      .with(anything, hash_excluding(:expires_in))
+      .and_call_original
+    adapter.get(flipper[:stats])
+  end
+
+  it "caches without a ttl when nil is provided" do
+    adapter = described_class.new(memory_adapter, cache, nil)
     expect(adapter.ttl).to be(nil)
   end
 
