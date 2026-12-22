@@ -181,6 +181,11 @@ RSpec.describe Flipper::Adapters::Dalli do
       expect(cache.get(adapter.features_cache_key)).to eq(Set[stats.key])
       expect(memory_adapter.count(:get_all)).to eq(1)
     end
+
+    it 'raises size errors from the wrapped adapter' do
+      allow(memory_adapter).to receive(:get).and_raise(Dalli::ValueOverMaxSize)
+      expect { adapter.get(stats) }.to raise_error(Dalli::ValueOverMaxSize)
+    end
   end
 
   describe '#name' do

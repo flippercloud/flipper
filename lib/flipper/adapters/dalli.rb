@@ -19,8 +19,14 @@ module Flipper
 
       def cache_fetch(key)
         value = nil
-        @cache.fetch(key, @ttl) { value = yield }
+        fetched = false
+        @cache.fetch(key, @ttl) do
+          value = yield
+          fetched = true
+          value
+        end
       rescue *VALUE_OVER_MAX_SIZE_ERRORS
+        raise unless fetched
         value
       end
 
