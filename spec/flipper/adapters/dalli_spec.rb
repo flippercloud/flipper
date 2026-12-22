@@ -153,6 +153,41 @@ RSpec.describe Flipper::Adapters::Dalli do
     end
   end
 
+  context "when a value is over memcached's max size" do
+    let(:cache) do
+      Dalli::Client.new(ENV['MEMCACHED_URL'], protocol: :meta, value_max_bytes: 2_000, compress: false)
+    end
+    let(:stats) { flipper[:stats] }
+
+    before do
+      300.times { |i| stats.enable_actor(Flipper::Actor.new("User;#{i}")) }
+      memory_adapter.reset
+    end
+
+    it 'reads the feature from the wrapped adapter without caching it' do
+      expect(adapter.get(stats)[:actors].size).to eq(300)
+      expect(cache.get(adapter.feature_cache_key(stats.key))).to be(nil)
+      expect(memory_adapter.count(:get)).to eq(1)
+    end
+
+    it 'reads many features from the wrapped adapter without caching them' do
+      expect(adapter.get_multi([stats])[stats.key][:actors].size).to eq(300)
+      expect(cache.get(adapter.feature_cache_key(stats.key))).to be(nil)
+    end
+
+    it 'reads all features from the wrapped adapter and still caches the feature names' do
+      expect(adapter.get_all[stats.key][:actors].size).to eq(300)
+      expect(cache.get(adapter.get_all_cache_key)).to be(nil)
+      expect(cache.get(adapter.features_cache_key)).to eq(Set[stats.key])
+      expect(memory_adapter.count(:get_all)).to eq(1)
+    end
+
+    it 'raises size errors from the wrapped adapter' do
+      allow(memory_adapter).to receive(:get).and_raise(Dalli::ValueOverMaxSize)
+      expect { adapter.get(stats) }.to raise_error(Dalli::ValueOverMaxSize)
+    end
+  end
+
   describe '#name' do
     it 'is dalli' do
       expect(subject.name).to be(:dalli)
