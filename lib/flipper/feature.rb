@@ -25,6 +25,12 @@ module Flipper
     GATES = GATES_HASH.values.freeze
     private_constant :GATES
 
+    NON_BOOLEAN_GATES = (GATES - [GATES_HASH[:boolean]]).freeze
+    private_constant :NON_BOOLEAN_GATES
+
+    FAST_PATH_FALLBACK = :__flipper_fallback__
+    private_constant :FAST_PATH_FALLBACK
+
     # Public: The name of the feature.
     attr_reader :name
 
@@ -126,19 +132,33 @@ module Flipper
     #
     # Returns true if enabled, false if not.
     def enabled?(*actors)
+      unless instrumenting?
+        return enabled_without_instrumentation?(actors)
+      end
+
       actors = wrap_actors(actors)
 
       # thing is left for backwards compatibility
       instrument(:enabled?, thing: actors&.first, actors: actors) do |payload|
-        context = FeatureCheckContext.new(
-          feature_name: @name,
-          values: gate_values,
-          actors: actors,
-          feature: self
-        )
+        raw = adapter.get(self)
+        fast_gate = open_gate_name_from_raw(raw, actors)
 
-        if open_gate = gates.detect { |gate| gate.open?(context) }
-          payload[:gate_name] = open_gate.name
+        if fast_gate.equal?(FAST_PATH_FALLBACK)
+          context = FeatureCheckContext.new(
+            feature_name: @name,
+            values: GateValues.new(raw),
+            actors: actors,
+            feature: self
+          )
+
+          if open_gate = gates.detect { |gate| gate.open?(context) }
+            payload[:gate_name] = open_gate.name
+            true
+          else
+            false
+          end
+        elsif fast_gate
+          payload[:gate_name] = fast_gate
           true
         else
           false
@@ -293,12 +313,10 @@ module Flipper
     # Public: Returns state for feature (:on, :off, or :conditional).
     def state
       values = gate_values
-      boolean = gate(:boolean)
-      non_boolean_gates = gates - [boolean]
 
       if values.boolean || values.percentage_of_time == 100
         :on
-      elsif non_boolean_gates.detect { |gate| gate.enabled?(values.send(gate.key)) }
+      elsif NON_BOOLEAN_GATES.detect { |gate| gate.enabled?(values.send(gate.key)) }
         :conditional
       else
         :off
@@ -552,6 +570,115 @@ module Flipper
         payload[:operation] = operation
         payload[:result] = yield(payload) if block_given?
       end
+    end
+
+    def instrumenting?
+      if @instrumenter.equal?(Instrumenters::Noop)
+        false
+      elsif defined?(ActiveSupport::Notifications) && @instrumenter.equal?(ActiveSupport::Notifications)
+        ActiveSupport::Notifications.notifier.listening?(InstrumentationName)
+      else
+        true
+      end
+    end
+
+    def enabled_without_instrumentation?(actors)
+      if actors.empty?
+        raw = adapter.get(self)
+        fast_gate = open_gate_name_from_raw_single(raw, nil)
+        return !!fast_gate unless fast_gate.equal?(FAST_PATH_FALLBACK)
+
+        wrapped_actors = nil
+      elsif actors.size == 1 && !actors[0].is_a?(Array)
+        actor = actors[0]
+        if actor.nil?
+          actor_id = nil
+        elsif actor.is_a?(Types::Actor)
+          actor_id = actor.value
+        elsif actor.respond_to?(:flipper_id)
+          actor_id = actor.flipper_id.to_s
+        else
+          raise ArgumentError, "#{actor.inspect} must respond to flipper_id, but does not"
+        end
+
+        raw = adapter.get(self)
+        fast_gate = open_gate_name_from_raw_single(raw, actor_id)
+        return !!fast_gate unless fast_gate.equal?(FAST_PATH_FALLBACK)
+
+        wrapped_actors = actor.nil? ? nil : [Types::Actor.wrap(actor)]
+      else
+        wrapped_actors = wrap_actors(actors)
+        raw = adapter.get(self)
+        fast_gate = open_gate_name_from_raw(raw, wrapped_actors)
+        return !!fast_gate unless fast_gate.equal?(FAST_PATH_FALLBACK)
+      end
+
+      context = FeatureCheckContext.new(
+        feature_name: @name,
+        values: GateValues.new(raw),
+        actors: wrapped_actors,
+        feature: self
+      )
+      gates.any? { |gate| gate.open?(context) }
+    end
+
+    def open_gate_name_from_raw_single(raw, actor_id)
+      return :boolean if Typecast.to_boolean(raw[:boolean])
+
+      expr = raw[:expression]
+      return FAST_PATH_FALLBACK if !expr.nil? && !expr.empty?
+
+      if actor_id
+        enabled_actors = raw[:actors]
+        if enabled_actors.is_a?(Set)
+          return :actor if enabled_actors.include?(actor_id)
+        elsif !enabled_actors.nil? && !enabled_actors.empty?
+          return FAST_PATH_FALLBACK
+        end
+
+        poa = raw[:percentage_of_actors]
+        return FAST_PATH_FALLBACK if !(poa.nil? || poa == 0 || poa == '0')
+      end
+
+      pot = raw[:percentage_of_time]
+      return FAST_PATH_FALLBACK if !(pot.nil? || pot == 0 || pot == '0')
+
+      if actor_id
+        groups = raw[:groups]
+        return FAST_PATH_FALLBACK if !groups.nil? && !groups.empty?
+      end
+
+      nil
+    end
+
+    def open_gate_name_from_raw(raw, actors)
+      return :boolean if Typecast.to_boolean(raw[:boolean])
+
+      expr = raw[:expression]
+      return FAST_PATH_FALLBACK if !expr.nil? && !expr.empty?
+
+      has_actors = actors && !actors.empty?
+      if has_actors
+        enabled_actors = raw[:actors]
+        if enabled_actors.is_a?(Set)
+          return :actor if actors.any? { |actor| enabled_actors.include?(actor.value) }
+        elsif !enabled_actors.nil? && !enabled_actors.empty?
+          return FAST_PATH_FALLBACK
+        end
+
+        poa = raw[:percentage_of_actors]
+        return FAST_PATH_FALLBACK if !(poa.nil? || poa == 0 || poa == '0')
+      end
+
+      pot = raw[:percentage_of_time]
+      return FAST_PATH_FALLBACK if !(pot.nil? || pot == 0 || pot == '0')
+
+      if has_actors
+        groups = raw[:groups]
+        return FAST_PATH_FALLBACK if !groups.nil? && !groups.empty?
+      end
+
+      nil
     end
   end
 end
