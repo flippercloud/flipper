@@ -10,7 +10,7 @@ module Flipper
       end
 
       def remove(*expressions)
-        group? ? build(name => args - expressions.flatten) : any.remove(*expressions)
+        group? ? build(name => args - expressions.flatten.map { |expression| build(expression) }) : any.remove(*expressions)
       end
 
       def any
