@@ -67,12 +67,24 @@ jobs:
     steps:
       - name: Setup memcached
         uses: KeisukeYamashita/memcached-actions@v1
-      - name: Pull MongoDB image
-        # ECR Public throttles bursts of anonymous pulls, so retry before the action
-        # runs it. The tag is 4 because Actions reads mongodb-version 4.0 as a number.
+      - name: Restore MongoDB image
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/mongo-image.tar
+          key: mongo-image-4
+      - name: Load or pull MongoDB image
+        # Pull only on a cache miss. ECR Public throttles bursts of anonymous pulls
+        # and caps anonymous data, so retry and fall back to Docker Hub's copy of the
+        # same image. The tag is 4 because Actions reads mongodb-version 4.0 as a number.
         run: |
+          image=public.ecr.aws/docker/library/mongo:4
+          archive="$RUNNER_TEMP/mongo-image.tar"
+          if [ -f "$archive" ] && docker load -i "$archive"; then exit 0; fi
           for attempt in 1 2 3 4 5; do
-            docker pull public.ecr.aws/docker/library/mongo:4 && exit 0
+            if docker pull "$image" || { docker pull mongo:4 && docker tag mongo:4 "$image"; }; then
+              docker save -o "$archive" "$image" || rm -f "$archive"
+              exit 0
+            fi
             sleep $((attempt * 10 + RANDOM % 10))
           done
           exit 1
