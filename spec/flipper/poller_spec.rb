@@ -370,13 +370,13 @@ RSpec.describe Flipper::Poller do
       subject.run
     end
 
-    it "does not raise when the worker died with an error" do
+    it "does not raise when the worker hit an error that is not a StandardError" do
       allow(Thread).to receive(:new).and_call_original
       allow(subject).to receive(:loop).and_call_original
       crash = Queue.new
       allow(subject).to receive(:wait_for_stop) do
         crash.pop
-        raise RangeError
+        raise Class.new(Exception)
       end
 
       subject.start
@@ -384,6 +384,25 @@ RSpec.describe Flipper::Poller do
       Timeout.timeout(5) { sleep 0.01 while subject.thread.alive? }
 
       expect { subject.stop }.not_to raise_error
+    end
+
+    it "lets an interrupt during the join through" do
+      thread = instance_double(Thread, thread_variable_get: nil)
+      subject.instance_variable_set(:@thread, thread)
+      allow(thread).to receive(:join).and_raise(Interrupt)
+
+      expect { subject.stop }.to raise_error(Interrupt)
+    end
+
+    it "lets an interrupt during the join through when the worker finished normally" do
+      allow(Thread).to receive(:new).and_call_original
+      thread = Thread.new {}
+      thread.join
+      subject.instance_variable_set(:@thread, thread)
+      allow(thread).to receive(:join).and_call_original
+      allow(thread).to receive(:join).with(Flipper::Poller::STOP_JOIN_TIMEOUT).and_raise(Interrupt)
+
+      expect { subject.stop }.to raise_error(Interrupt)
     end
 
     it "can be called by an instrumenter while the worker is starting" do

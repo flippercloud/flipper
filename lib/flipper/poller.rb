@@ -75,8 +75,12 @@ module Flipper
 
       begin
         thread.join(STOP_JOIN_TIMEOUT)
-      rescue StandardError
-        # join re-raises the error a worker died with. Stopping shouldn't.
+      rescue Exception => error
+        # join re-raises whatever the worker died with, even ones the loop
+        # can't rescue, like WebMock's NetConnectNotAllowedError. Raised from
+        # at_exit, that exits the process with status 1. Anything else, like
+        # Ctrl-C during the join, goes through.
+        raise unless error.equal?(thread.thread_variable_get(:flipper_poller_error))
       end
     end
 
@@ -145,7 +149,12 @@ module Flipper
         return if @shutdown_requested
         return if thread_alive?
         @stop_event = Concurrent::Event.new
-        @thread = Thread.new { run }
+        @thread = Thread.new do
+          run
+        rescue Exception => error
+          Thread.current.thread_variable_set(:flipper_poller_error, error)
+          raise
+        end
         @thread&.report_on_exception = false
       ensure
         @mutex.unlock
