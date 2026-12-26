@@ -59,16 +59,8 @@ module Flipper
     # args - The args passed through to the enabled check.
     #
     # Returns true if feature is enabled, false if not.
-    if RUBY_VERSION.split('.').first.to_i >= 3
-      class_eval <<~RUBY, __FILE__, __LINE__ + 1
-        def enabled?(name, ...)
-          feature(name).enabled?(...)
-        end
-      RUBY
-    else
-      def enabled?(name, *args)
-        feature(name).enabled?(*args)
-      end
+    def enabled?(name, *args)
+      feature(name).enabled?(*args)
     end
 
     # Public: Enable a feature.
