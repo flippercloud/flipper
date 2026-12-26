@@ -13,6 +13,7 @@ RSpec.describe Flipper::Poller do
     described_class.new(
       remote_adapter: remote_adapter,
       start_automatically: false,
+      shutdown_automatically: false,
       interval: 3600 # 1 hour
     )
   end
@@ -22,7 +23,7 @@ RSpec.describe Flipper::Poller do
       .to_return(body: JSON.generate(features: []))
 
     allow(subject).to receive(:loop).and_yield # Make loop just call once
-    allow(subject).to receive(:sleep)          # Disable sleep
+    allow(subject).to receive(:wait_for_stop).and_return(false) # Disable condition waits
     allow(Thread).to receive(:new).and_yield   # Disable separate thread
   end
 
@@ -342,6 +343,118 @@ RSpec.describe Flipper::Poller do
     end
   end
 
+  describe "#stop" do
+    it "joins the worker thread instead of killing it" do
+      thread = instance_double(Thread)
+      subject.instance_variable_set(:@thread, thread)
+
+      expect(thread).not_to receive(:kill)
+      expect(thread).to receive(:join).with(Flipper::Poller::STOP_JOIN_TIMEOUT)
+
+      subject.stop
+    end
+
+    it "does not join itself when shutdown is requested from the poller thread" do
+      stub_request(:get, "#{url}/features?exclude_gate_names=true")
+        .to_return(
+          status: 200,
+          body: JSON.generate(features: []),
+          headers: { "poll-shutdown" => "true" }
+        )
+
+      subject.instance_variable_set(:@thread, Thread.current)
+
+      expect(Thread.current).not_to receive(:kill)
+      expect(Thread.current).not_to receive(:join)
+
+      subject.run
+    end
+
+    it "does not raise when the worker hit an error that is not a StandardError" do
+      allow(Thread).to receive(:new).and_call_original
+      allow(subject).to receive(:loop).and_call_original
+      crash = Queue.new
+      allow(subject).to receive(:wait_for_stop) do
+        crash.pop
+        raise Class.new(Exception)
+      end
+
+      subject.start
+      crash << true
+      Timeout.timeout(5) { sleep 0.01 while subject.thread.alive? }
+
+      expect { subject.stop }.not_to raise_error
+    end
+
+    it "lets an interrupt during the join through" do
+      thread = instance_double(Thread, thread_variable_get: nil)
+      subject.instance_variable_set(:@thread, thread)
+      allow(thread).to receive(:join).and_raise(Interrupt)
+
+      expect { subject.stop }.to raise_error(Interrupt)
+    end
+
+    it "lets an interrupt during the join through when the worker finished normally" do
+      allow(Thread).to receive(:new).and_call_original
+      thread = Thread.new {}
+      thread.join
+      subject.instance_variable_set(:@thread, thread)
+      allow(thread).to receive(:join).and_call_original
+      allow(thread).to receive(:join).with(Flipper::Poller::STOP_JOIN_TIMEOUT).and_raise(Interrupt)
+
+      expect { subject.stop }.to raise_error(Interrupt)
+    end
+
+    it "can be called by an instrumenter while the worker is starting" do
+      poller = nil
+      instrumenter = Class.new do
+        define_method(:instrument) do |_name, payload = {}, &block|
+          poller.stop if payload[:operation] == :thread_start
+          block&.call(payload)
+        end
+      end.new
+      poller = described_class.new(
+        remote_adapter: remote_adapter,
+        instrumenter: instrumenter,
+        start_automatically: false,
+        shutdown_automatically: false
+      )
+      allow(Thread).to receive(:new).and_call_original
+      allow(poller).to receive(:wait_for_stop).and_call_original
+
+      expect { poller.start }.not_to raise_error
+      expect(poller.thread.join(5)).to be(poller.thread)
+    end
+
+    it "wakes and joins a waiting worker, then starts a replacement" do
+      allow(Thread).to receive(:new).and_call_original
+      allow(subject).to receive(:loop).and_call_original
+
+      waiting = Queue.new
+      allow(subject).to receive(:wait_for_stop).and_wrap_original do |original, *args|
+        waiting << true
+        original.call(*args)
+      end
+
+      subject.start
+      Timeout.timeout(5) { waiting.pop }
+      first_worker = subject.thread
+
+      subject.stop
+
+      expect(first_worker).not_to be_alive
+
+      subject.start
+      Timeout.timeout(5) { waiting.pop }
+      second_worker = subject.thread
+
+      expect(second_worker).not_to be(first_worker)
+      expect(second_worker).to be_alive
+    ensure
+      subject.stop
+    end
+  end
+
   describe "#start" do
     it "starts the poller thread" do
       expect(Thread).to receive(:new).and_yield
@@ -351,22 +464,35 @@ RSpec.describe Flipper::Poller do
     end
 
     it "waits out the interval after a recent sync before polling again" do
+      allow(Concurrent).to receive(:monotonic_time).and_return(4000.0, 4005.0)
       subject.sync
       allow(subject).to receive(:jitter).and_return(0)
 
-      expect(subject).to receive(:sleep).with(0).ordered
-      expect(subject).to receive(:sleep).with(be_within(1).of(3600)).ordered
+      expect(subject).to receive(:wait_for_stop).with(0).ordered.and_return(false)
+      expect(subject).to receive(:wait_for_stop).with(3595.0).ordered.and_return(false)
       expect(subject).to receive(:sync).ordered
-      expect(subject).to receive(:sleep).with(3600.0).ordered
+      expect(subject).to receive(:wait_for_stop).with(3600.0).ordered.and_return(false)
+      subject.start
+    end
+
+    it "skips the next sync when stopped during the wait after a recent sync" do
+      allow(Concurrent).to receive(:monotonic_time).and_return(4000.0, 4005.0)
+      subject.sync
+      allow(subject).to receive(:jitter).and_return(0)
+
+      expect(subject).to receive(:wait_for_stop).with(0).ordered.and_return(false)
+      expect(subject).to receive(:wait_for_stop).with(3595.0).ordered.and_return(true)
+      expect(subject).not_to receive(:sync)
       subject.start
     end
 
     it "polls right away when it has never synced" do
+      allow(Concurrent).to receive(:monotonic_time).and_return(4000.0)
       allow(subject).to receive(:jitter).and_return(0)
 
-      expect(subject).to receive(:sleep).with(0).ordered
+      expect(subject).to receive(:wait_for_stop).with(0).ordered.and_return(false)
       expect(subject).to receive(:sync).ordered
-      expect(subject).to receive(:sleep).with(3600.0).ordered
+      expect(subject).to receive(:wait_for_stop).with(3600.0).ordered.and_return(false)
       subject.start
     end
 
@@ -457,7 +583,7 @@ RSpec.describe Flipper::Poller do
 
           class ForkTestPoller < Flipper::Poller
             def run
-              sleep
+              wait_for_stop(3600)
             end
 
             def pause_next_start(acquired, release)

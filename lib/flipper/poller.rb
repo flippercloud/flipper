@@ -2,6 +2,7 @@ require 'logger'
 require 'concurrent/utility/monotonic_time'
 require 'concurrent/map'
 require 'concurrent/atomic/atomic_fixnum'
+require 'concurrent/atomic/event'
 
 module Flipper
   class Poller
@@ -17,13 +18,11 @@ module Flipper
     end
 
     def self.reset
-      instances.each do |_, instance|
-        instance.stop
-        instance.thread&.join(1)
-      end.clear
+      instances.each { |_, instance| instance.stop }.clear
     end
 
     MINIMUM_POLL_INTERVAL = 10
+    STOP_JOIN_TIMEOUT = 1
 
     def initialize(options = {})
       @thread = nil
@@ -35,6 +34,7 @@ module Flipper
       @synced_at = 0
       @adapter = Adapters::Memory.new(nil, threadsafe: true)
       @shutdown_requested = false
+      @stop_event = Concurrent::Event.new
 
       self.interval = options.fetch(:interval, 10)
       @initial_interval = @interval
@@ -63,17 +63,35 @@ module Flipper
       @instrumenter.instrument("poller.#{InstrumentationNamespace}", {
         operation: :stop,
       })
-      @thread&.kill
+
+      thread = @mutex.synchronize do
+        @stop_event.set
+        @thread
+      end
+
+      # Shutdown can be requested by a sync on the poller thread itself, which
+      # can't join itself. It exits once that sync returns.
+      return if thread.nil? || thread.equal?(Thread.current)
+
+      begin
+        thread.join(STOP_JOIN_TIMEOUT)
+      rescue Exception => error
+        # join re-raises whatever the worker died with, even ones the loop
+        # can't rescue, like WebMock's NetConnectNotAllowedError. Raised from
+        # at_exit, that exits the process with status 1. Anything else, like
+        # Ctrl-C during the join, goes through.
+        raise unless error.equal?(thread.thread_variable_get(:flipper_poller_error))
+      end
     end
 
     def run
       loop do
-        sleep jitter
+        break if wait_for_stop(jitter)
 
         # Poll syncs on boot when the local adapter is empty. Wait out the
         # rest of the interval so that sync and this one stay an interval apart.
         remaining = interval - (Concurrent.monotonic_time - @synced_at)
-        sleep remaining if remaining > 0
+        break if remaining > 0 && wait_for_stop(remaining)
 
         begin
           sync
@@ -81,7 +99,7 @@ module Flipper
           # you can instrument these using poller.flipper
         end
 
-        sleep interval
+        break if wait_for_stop(interval)
       end
     end
 
@@ -130,18 +148,29 @@ module Flipper
         reset_if_forked
         return if @shutdown_requested
         return if thread_alive?
-        @thread = Thread.new { run }
+        @stop_event = Concurrent::Event.new
+        @thread = Thread.new do
+          run
+        rescue Exception => error
+          Thread.current.thread_variable_set(:flipper_poller_error, error)
+          raise
+        end
         @thread&.report_on_exception = false
-        @instrumenter.instrument("poller.#{InstrumentationNamespace}", {
-          operation: :thread_start,
-        })
       ensure
         @mutex.unlock
       end
+
+      @instrumenter.instrument("poller.#{InstrumentationNamespace}", {
+        operation: :thread_start,
+      })
     end
 
     def thread_alive?
       @thread && @thread.alive?
+    end
+
+    def wait_for_stop(timeout)
+      @stop_event.wait(timeout)
     end
 
     def reset_if_forked
