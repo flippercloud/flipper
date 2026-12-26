@@ -27,6 +27,10 @@ module Flipper
         super(adapter, cache, ttl, prefix: prefix)
         @race_condition_ttl = race_condition_ttl
         @write_through = write_through
+        write_opts = {}
+        write_opts[:expires_in] = @ttl if @ttl
+        write_opts[:race_condition_ttl] = @race_condition_ttl if @race_condition_ttl
+        @write_options = write_opts.freeze
       end
 
       def remove(feature)
@@ -86,10 +90,7 @@ module Flipper
       end
 
       def write_options
-        write_options = {}
-        write_options[:expires_in] = @ttl if @ttl
-        write_options[:race_condition_ttl] = @race_condition_ttl if @race_condition_ttl
-        write_options
+        @write_options
       end
     end
   end
