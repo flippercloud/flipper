@@ -130,12 +130,12 @@ module Flipper
     # Returns true if enabled, false if not.
     def enabled?(*actors)
       actors = wrap_actors(actors)
-      return !open_gate_name(actors).nil? unless instrumenting?
+      return !open_gate(actors).nil? if @instrumenter.equal?(Instrumenters::Noop)
 
       # thing is left for backwards compatibility
       instrument(:enabled?, thing: actors&.first, actors: actors) do |payload|
-        if gate_name = open_gate_name(actors)
-          payload[:gate_name] = gate_name
+        if gate = open_gate(actors)
+          payload[:gate_name] = gate.name
           true
         else
           false
@@ -549,59 +549,20 @@ module Flipper
       end
     end
 
-    # Private: Is anything listening for feature operations? Building the payload
-    # is a large part of the cost of enabled?, so skip it when nobody is.
-    def instrumenting?
-      if @instrumenter.equal?(Instrumenters::Noop)
-        false
-      elsif defined?(ActiveSupport::Notifications) && @instrumenter.equal?(ActiveSupport::Notifications)
-        ActiveSupport::Notifications.notifier.listening?(InstrumentationName)
-      else
-        true
-      end
-    end
-
     # Private: Find the first gate that is open for the actors.
     #
-    # Features that only use the boolean and actor gates are answered straight
-    # from the adapter values to avoid allocations on the hot path.
-    #
-    # Returns the Symbol name of the open gate or nil if none are open.
-    def open_gate_name(actors)
-      adapter_values = adapter.get(self)
+    # Returns a Flipper::Gate or nil if none are open.
+    def open_gate(actors)
+      context = FeatureCheckContext.new(
+        feature_name: @name,
+        values: gate_values,
+        actors: actors,
+        feature: self
+      )
 
-      if only_boolean_or_actors?(adapter_values)
-        return :boolean if Typecast.to_boolean(adapter_values[:boolean])
-        return if actors.nil?
-
-        enabled_actors = Typecast.to_set(adapter_values[:actors])
-        return :actor if actors.any? { |actor| enabled_actors.include?(actor.value) }
-      else
-        context = FeatureCheckContext.new(
-          feature_name: @name,
-          values: GateValues.new(adapter_values),
-          actors: actors,
-          feature: self
-        )
-        gates.detect { |gate| gate.open?(context) }&.name
-      end
-    end
-
-    # Private: Are all gates other than boolean and actor unused? Every other
-    # gate must be listed here or enabled? will ignore it. Spelled out because
-    # looping over the gates made features that use the other gates slower.
-    def only_boolean_or_actors?(adapter_values)
-      expression = adapter_values[:expression]
-      groups = adapter_values[:groups]
-
-      (expression.nil? || expression.empty?) &&
-        (groups.nil? || groups.empty?) &&
-        zero_percentage?(adapter_values[:percentage_of_actors]) &&
-        zero_percentage?(adapter_values[:percentage_of_time])
-    end
-
-    def zero_percentage?(value)
-      value.nil? || value == 0 || value == "0"
+      # Faster than detect, which matters because this runs on every check.
+      gates.each { |gate| return gate if gate.open?(context) }
+      nil
     end
   end
 end
