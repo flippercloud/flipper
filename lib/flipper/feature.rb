@@ -25,6 +25,9 @@ module Flipper
     GATES = GATES_HASH.values.freeze
     private_constant :GATES
 
+    NON_BOOLEAN_GATES = (GATES - [GATES_HASH[:boolean]]).freeze
+    private_constant :NON_BOOLEAN_GATES
+
     # Public: The name of the feature.
     attr_reader :name
 
@@ -127,18 +130,12 @@ module Flipper
     # Returns true if enabled, false if not.
     def enabled?(*actors)
       actors = wrap_actors(actors)
+      return !open_gate(actors).nil? if @instrumenter.equal?(Instrumenters::Noop)
 
       # thing is left for backwards compatibility
       instrument(:enabled?, thing: actors&.first, actors: actors) do |payload|
-        context = FeatureCheckContext.new(
-          feature_name: @name,
-          values: gate_values,
-          actors: actors,
-          feature: self
-        )
-
-        if open_gate = gates.detect { |gate| gate.open?(context) }
-          payload[:gate_name] = open_gate.name
+        if gate = open_gate(actors)
+          payload[:gate_name] = gate.name
           true
         else
           false
@@ -293,12 +290,10 @@ module Flipper
     # Public: Returns state for feature (:on, :off, or :conditional).
     def state
       values = gate_values
-      boolean = gate(:boolean)
-      non_boolean_gates = gates - [boolean]
 
       if values.boolean || values.percentage_of_time == 100
         :on
-      elsif non_boolean_gates.detect { |gate| gate.enabled?(values.send(gate.key)) }
+      elsif NON_BOOLEAN_GATES.detect { |gate| gate.enabled?(values.send(gate.key)) }
         :conditional
       else
         :off
@@ -552,6 +547,22 @@ module Flipper
         payload[:operation] = operation
         payload[:result] = yield(payload) if block_given?
       end
+    end
+
+    # Private: Find the first gate that is open for the actors.
+    #
+    # Returns a Flipper::Gate or nil if none are open.
+    def open_gate(actors)
+      context = FeatureCheckContext.new(
+        feature_name: @name,
+        values: gate_values,
+        actors: actors,
+        feature: self
+      )
+
+      # Faster than detect, which matters because this runs on every check.
+      gates.each { |gate| return gate if gate.open?(context) }
+      nil
     end
   end
 end

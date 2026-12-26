@@ -1407,4 +1407,51 @@ RSpec.describe Flipper::Feature do
             ])
     end
   end
+
+  describe '#enabled? edge cases' do
+    it 'raises ArgumentError for an invalid actor even when boolean gate is enabled' do
+      subject.enable
+      expect(adapter).not_to receive(:get)
+
+      expect {
+        subject.enabled?(Object.new)
+      }.to raise_error(ArgumentError, /must respond to flipper_id/)
+    end
+
+    it 'instruments with ActiveSupport::Notifications when a subscriber is active' do
+      require 'active_support'
+      require 'active_support/notifications'
+
+      feature = described_class.new(:search, adapter, instrumenter: ActiveSupport::Notifications)
+      actor = Flipper::Actor.new('User;42')
+      feature.enable_actor(actor)
+
+      # Works without any active subscribers
+      expect(feature.enabled?(actor)).to be(true)
+
+      events = []
+      callback = ->(*args) { events << ActiveSupport::Notifications::Event.new(*args) }
+      ActiveSupport::Notifications.subscribed(callback, Flipper::Feature::InstrumentationName) do
+        expect(feature.enabled?(actor)).to be(true)
+      end
+
+      expect(events.size).to eq(1)
+      expect(events.first.payload[:gate_name]).to eq(:actor)
+      expect(events.first.payload[:result]).to be(true)
+      expect(events.first.payload[:thing]).to eq(Flipper::Types::Actor.wrap(actor))
+    end
+
+    it 'handles custom adapters returning an Array for :actors' do
+      array_adapter = Class.new do
+        include Flipper::Adapter
+        def get(_feature)
+          { boolean: nil, actors: ['User;42'], groups: [], expression: nil, percentage_of_actors: nil, percentage_of_time: nil }
+        end
+      end.new
+
+      feature = described_class.new(:search, array_adapter)
+      expect(feature.enabled?(Flipper::Actor.new('User;42'))).to be(true)
+      expect(feature.enabled?(Flipper::Actor.new('User;99'))).to be(false)
+    end
+  end
 end
