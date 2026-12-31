@@ -27,12 +27,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 2
           sparse-checkout: .github/ci
       - name: Check for a passing run on the same files
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
-        run: timeout 30s ruby .github/ci/already_tested.rb >> "$GITHUB_OUTPUT"
+        run: |
+          # Warm shared caches on the default branch when dependencies change.
+          git diff --quiet --no-renames HEAD^ HEAD -- Gemfile '*.gemspec' || exit 0
+          timeout 30s ruby .github/ci/already_tested.rb >> "$GITHUB_OUTPUT"
 
   rack-2-minimum:
     needs: already-tested
@@ -44,6 +48,8 @@ jobs:
     steps:
       - name: Check out repository code
         uses: actions/checkout@v7
+      - name: Test CI reuse rules
+        run: ruby .github/ci/already_tested_test.rb
       - name: Record the checked-out tree
         id: tree
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
