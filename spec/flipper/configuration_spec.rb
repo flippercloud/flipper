@@ -1,3 +1,4 @@
+require 'statsd'
 require 'flipper/configuration'
 
 RSpec.describe Flipper::Configuration do
