@@ -1,3 +1,4 @@
+require_relative '../../sequel_setup'
 require 'flipper/model/sequel'
 
 RSpec.describe Flipper::Model::Sequel do

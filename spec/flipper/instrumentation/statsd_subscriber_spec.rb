@@ -1,3 +1,4 @@
+require 'statsd'
 require 'open3'
 require 'flipper/adapters/instrumented'
 require 'flipper/instrumentation/statsd'

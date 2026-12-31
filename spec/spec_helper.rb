@@ -11,8 +11,6 @@ Warning.ignore(/lib\/ice_age\//)
 Warning.ignore(/lib\/moneta\//)
 Warning.ignore(/lib\/mongo\//)
 
-require 'debug'
-require 'statsd'
 require 'webmock/rspec'
 WebMock.disable_net_connect!(allow_localhost: true)
 
