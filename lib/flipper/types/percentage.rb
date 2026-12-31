@@ -6,7 +6,7 @@ module Flipper
       def initialize(value)
         value = Typecast.to_number(value)
 
-        if value < 0 || value > 100
+        unless value >= 0 && value <= 100
           raise ArgumentError,
                 "value must be a positive number less than or equal to 100, but was #{value}"
         end

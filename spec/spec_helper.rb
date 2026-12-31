@@ -84,6 +84,13 @@ RSpec.shared_examples_for 'a percentage' do
     end.to raise_error(ArgumentError,
                        'value must be a positive number less than or equal to 100, but was -1')
   end
+
+  it 'raises exception for NaN' do
+    expect do
+      described_class.new(Float::NAN)
+    end.to raise_error(ArgumentError,
+                       'value must be a positive number less than or equal to 100, but was NaN')
+  end
 end
 
 RSpec.shared_examples_for 'a DSL feature' do
