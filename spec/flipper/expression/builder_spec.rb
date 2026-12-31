@@ -21,6 +21,12 @@ RSpec.describe Flipper::Expression::Builder do
       new_expression = expression.remove(build("something"), first, second)
       expect(new_expression).to eq(build(Any: []))
     end
+
+    it "removes expressions given as objects that build into a match" do
+      expression = Flipper.any(Flipper.property(:plan).eq("basic"), "something")
+      new_expression = expression.remove({ "Equal" => [{ "Property" => ["plan"] }, "basic"] }, "something")
+      expect(new_expression).to eq(build(Any: []))
+    end
   end
 
   it "can convert to Any" do
