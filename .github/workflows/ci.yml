@@ -12,7 +12,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  already-tested:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: .github/ci
+      - name: Check for a passing run on the same files
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Warm shared caches on the default branch when dependencies change.
+          git diff --quiet --no-renames HEAD^ HEAD -- Gemfile '*.gemspec' || exit 0
+          timeout 30s ruby .github/ci/already_tested.rb >> "$GITHUB_OUTPUT"
+
   rack-2-minimum:
+    needs: already-tested
+    if: ${{ !cancelled() && needs.already-tested.outputs.tested != 'true' }}
     name: Test flipper-api on Rack 2.0.9.4
     # ruby/setup-ruby has no Ruby < 3.2 for ubuntu-26.04, which ubuntu-latest now points to
     runs-on: ubuntu-24.04
@@ -20,6 +48,23 @@ jobs:
     steps:
       - name: Check out repository code
         uses: actions/checkout@v7
+      - name: Test CI reuse rules
+        run: ruby .github/ci/already_tested_test.rb
+      - name: Record the checked-out tree
+        id: tree
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        run: |
+          git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/tested-tree"
+          echo "sha=$(cat "$RUNNER_TEMP/tested-tree")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: steps.tree.outputs.sha != ''
+        continue-on-error: true
+        with:
+          name: tested-${{ github.event.pull_request.number }}-${{ steps.tree.outputs.sha }}
+          path: ${{ runner.temp }}/tested-tree
+          retention-days: 7
+          overwrite: true
       - name: Set up Ruby 2.6
         uses: ruby/setup-ruby@v1
         with:
@@ -35,6 +80,8 @@ jobs:
           ruby -Ilib spec/flipper/api/mutation_transport_compatibility_test.rb
 
   test:
+    needs: already-tested
+    if: ${{ !cancelled() && needs.already-tested.outputs.tested != 'true' }}
     name: Test on ruby ${{ matrix.ruby }} and rails ${{ matrix.rails }}
     # ubuntu-26.04 (ubuntu-latest) has no Ruby < 3.2 in ruby/setup-ruby and no
     # preinstalled MySQL, which the "Set up MySQL" step starts
