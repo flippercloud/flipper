@@ -1,0 +1,45 @@
+name: Full CI
+on:
+  schedule:
+    - cron: '17 0,4,8,12,16,20 * * 1-6'
+    - cron: '17 4,8,12,16,20 * * 0'
+    - cron: '17 0 * * 0'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+jobs:
+  check:
+    if: github.event_name == 'schedule' && github.event.schedule != '17 0 * * 0' && github.run_attempt == 1
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    continue-on-error: true
+    permissions:
+      actions: read
+    outputs:
+      unchanged: ${{ steps.previous.outputs.unchanged }}
+    steps:
+      - id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          # Only a green schedule can carry forward the last full result. A failure forces a retry.
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/full-ci.yml/runs?event=schedule&branch=main&per_page=2" |
+            jq -r 'first(.workflow_runs[] | select(.run_number < (env.GITHUB_RUN_NUMBER | tonumber))) |
+              "unchanged=\(.head_sha == env.GITHUB_SHA and .conclusion == "success")"' >> "$GITHUB_OUTPUT"
+
+  full:
+    needs: check
+    if: ${{ !cancelled() && needs.check.outputs.unchanged != 'true' }}
+    concurrency:
+      group: full-compatibility
+      cancel-in-progress: false
+      queue: max
+    uses: ./.github/workflows/ci.yml
+    with:
+      full: true
